@@ -42,7 +42,7 @@ final class UserSession {
 class ViewController: UIViewController {
 
     // 默认 H5 地址（可在界面上修改）
-    private let defaultH5Url = "http://172.20.10.4:3000/"
+    private let defaultH5Url = "https://fr-home-charge-web.cheryge.com/"
 
     // MARK: - UI Components
     private let scrollView = UIScrollView()
@@ -161,7 +161,7 @@ class ViewController: UIViewController {
         field.autocapitalizationType = .none
         field.clearButtonMode = .whileEditing
         field.backgroundColor = .white
-        field.text = "15755336837"  // "17768361796" //18352537909
+        field.text = "18616181802"  // "17768361796" //18352537909
         field.snp.makeConstraints { make in
             make.height.equalTo(44)
         }
