@@ -42,7 +42,12 @@ final class UserSession {
 class ViewController: UIViewController {
 
     // 默认 H5 地址（可在界面上修改）
-    private let defaultH5Url = "https://fr-home-charge-web.cheryge.com/"
+    private let defaultH5Url = "https://fr-charge-web.cheryge.com"
+    // 快捷入口：线上 fr 充电 / 家充 H5（回归测试用）
+    private let frChargeH5Url = "https://fr-charge-web.cheryge.com"
+    private let frHomeChargeH5Url = "https://fr-home-charge-web.cheryge.com/"
+    /// 记住上次输入的手机号，免得每次重填（不写死默认号码：fr 线上 H5 会用它去生产环境登录）
+    private let lastPhoneKey = "qx_demo_last_phone"
 
     // MARK: - UI Components
     private let scrollView = UIScrollView()
@@ -87,6 +92,29 @@ class ViewController: UIViewController {
         return button
     }()
 
+    private lazy var frChargeButton = Self.makeQuickButton(title: "进入充电 H5（fr-charge-web）")
+    private lazy var frHomeChargeButton = Self.makeQuickButton(title: "进入家充 H5（fr-home-charge-web）")
+
+    private static func makeQuickButton(title: String) -> UIButton {
+        let button = UIButton(type: .system)
+        button.setTitle(title, for: .normal)
+        button.titleLabel?.font = .systemFont(ofSize: 16, weight: .semibold)
+        button.backgroundColor = .systemGreen
+        button.setTitleColor(.white, for: .normal)
+        button.layer.cornerRadius = 12
+        return button
+    }
+
+    @objc private func enterFrChargeAction() {
+        urlField.text = frChargeH5Url
+        enterH5Action()
+    }
+
+    @objc private func enterFrHomeChargeAction() {
+        urlField.text = frHomeChargeH5Url
+        enterH5Action()
+    }
+
     // MARK: - Initialization
     required init?(coder: NSCoder) {
         super.init(coder: coder)
@@ -104,6 +132,7 @@ class ViewController: UIViewController {
         // 默认填充一行车辆输入，并预置默认 URL
         addVehicleRow()
         urlField.text = defaultH5Url
+        phoneField.text = UserDefaults.standard.string(forKey: lastPhoneKey)
     }
 
     // MARK: - UI Setup
@@ -137,6 +166,18 @@ class ViewController: UIViewController {
             make.height.equalTo(50)
         }
 
+        // 快捷入口：一键进入线上 fr H5
+        frChargeButton.addTarget(self, action: #selector(enterFrChargeAction), for: .touchUpInside)
+        frHomeChargeButton.addTarget(self, action: #selector(enterFrHomeChargeAction), for: .touchUpInside)
+        contentStack.addArrangedSubview(frChargeButton)
+        contentStack.addArrangedSubview(frHomeChargeButton)
+        frChargeButton.snp.makeConstraints { make in
+            make.height.equalTo(50)
+        }
+        frHomeChargeButton.snp.makeConstraints { make in
+            make.height.equalTo(50)
+        }
+
         // 点击空白收起键盘
         let tap = UITapGestureRecognizer(target: self, action: #selector(dismissKeyboard))
         tap.cancelsTouchesInView = false
@@ -161,7 +202,7 @@ class ViewController: UIViewController {
         field.autocapitalizationType = .none
         field.clearButtonMode = .whileEditing
         field.backgroundColor = .white
-        field.text = "18616181802"  // "17768361796" //18352537909
+        field.text = "15755336837"  // "17768361796" //18352537909
         field.snp.makeConstraints { make in
             make.height.equalTo(44)
         }
@@ -225,6 +266,9 @@ class ViewController: UIViewController {
             vehicles.append(UserSession.Vehicle(vin: vin, mac: mac))
         }
 
+        // 记住手机号，下次打开自动填入
+        UserDefaults.standard.set(phone, forKey: lastPhoneKey)
+
         // 写入会话，供 H5 通过桥接读取
         UserSession.shared.phone = phone
         UserSession.shared.vehicles = vehicles
@@ -261,7 +305,7 @@ final class VehicleRowView: UIView {
         field.borderStyle = .roundedRect
         field.font = .systemFont(ofSize: 15)
         field.autocorrectionType = .no
-        field.text = ""
+        field.text = "E0VATESTV1N000403"
         field.autocapitalizationType = .allCharacters
         field.backgroundColor = .white
         return field
@@ -273,6 +317,7 @@ final class VehicleRowView: UIView {
         field.borderStyle = .roundedRect
         field.font = .systemFont(ofSize: 15)
         field.autocorrectionType = .no
+        field.text = "DE772BBD859E"
         field.autocapitalizationType = .allCharacters
         field.backgroundColor = .white
         return field

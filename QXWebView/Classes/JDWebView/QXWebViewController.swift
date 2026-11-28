@@ -20,6 +20,11 @@ private struct ScreenConst {
 @objc(QRWebViewController)
 public class QXWebViewController: UIViewController {
 
+    // MARK: - 全局配置(新增)
+    /// WebView 是否允许 Safari 远程调试(iOS 16.4+ isInspectable)。默认 true(原有行为);
+    /// 建议宿主在正式包里设为 false。需在创建 QXWebViewController 之前设置。
+    @objc public static var webInspectable: Bool = true
+
     // MARK: - 公开属性
     /// WebView实例
     var webView: JDWebViewContainer!
@@ -173,7 +178,7 @@ public class QXWebViewController: UIViewController {
             configuration: configuration
         )
         if #available(iOS 16.4, *) {
-            webView.realWebView.isInspectable = true
+            webView.realWebView.isInspectable = QXWebViewController.webInspectable
         }
         webView.delegate = self
         webView.backgroundColor = .systemBackground

@@ -56,6 +56,60 @@ static NSString *KJDBridgeInnerMethod = @"window.JDBridge && window.JDBridge._ha
 
 @end
 
+#pragma mark --- 全局配置(新增,默认值 = 原有行为)
+
+static NSArray<NSString *> *QX_TrustedHosts = nil;
+static BOOL QX_BlockSubFrameCalls = NO;
+static BOOL QX_LogEnabled = NO;
+
+/// 内部通道(桥初始化、JS 回包),任何配置下都不拦
+static NSString *const QX_InternalPluginName = @"_jdbridge";
+/// 页面未授权调用(新增错误码,与 QXBridgeErrorCode.forbidden 一致)
+static NSInteger const QX_ErrorCodeForbidden = 1006;
+
+/// host 是否命中可信域名(精确或子域名)
+static BOOL QX_HostMatches(NSString *host, NSArray<NSString *> *trustedHosts) {
+    NSString *lowerHost = host.lowercaseString;
+    for (NSString *rawEntry in trustedHosts) {
+        NSString *entry = [rawEntry.lowercaseString stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+        if ([entry hasPrefix:@"*."]) {
+            entry = [entry substringFromIndex:2];
+        }
+        if (entry.length == 0) {
+            continue;
+        }
+        if ([lowerHost isEqualToString:entry] || [lowerHost hasSuffix:[@"." stringByAppendingString:entry]]) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+/// 本次调用是否放行。默认配置(无可信域名、不拦 iframe)恒为 YES。
+static BOOL QX_IsCallAllowed(WKScriptMessage *message, NSString *pluginName, NSString **reason) {
+    if ([pluginName isEqualToString:QX_InternalPluginName]) {
+        return YES;
+    }
+    WKFrameInfo *frame = message.frameInfo;
+    if (QX_BlockSubFrameCalls && frame && !frame.isMainFrame) {
+        *reason = @"iframe 不允许调用原生能力";
+        return NO;
+    }
+    NSArray<NSString *> *trustedHosts = QX_TrustedHosts;
+    if (trustedHosts.count == 0) {
+        return YES;
+    }
+    NSURL *url = frame.request.URL ?: message.webView.URL;
+    if (url.isFileURL) {
+        return YES;
+    }
+    if (url.host.length > 0 && QX_HostMatches(url.host, trustedHosts)) {
+        return YES;
+    }
+    *reason = [NSString stringWithFormat:@"页面 %@ 不在可信域名内", url.host ?: @"(unknown)"];
+    return NO;
+}
+
 @implementation JDBridgeMessageHandler
 {
     WKUserContentController * _userContentController;
@@ -108,7 +162,22 @@ static NSString *KJDBridgeInnerMethod = @"window.JDBridge && window.JDBridge._ha
     
     JDBridgeCallBack *callback = [JDBridgeCallBack callback]; //once call one callback
     callback.message = message;
-    
+
+    // 新增:可信域名 / iframe 限制 + 调用日志。默认配置下 allowed 恒为 YES、不打日志,原有流程不变
+    NSString *rejectReason = nil;
+    BOOL allowed = QX_IsCallAllowed(message, pluginName, &rejectReason);
+    if (QX_LogEnabled && ![pluginName isEqualToString:QX_InternalPluginName]) {
+        NSURL *sourceURL = message.frameInfo.request.URL ?: message.webView.URL;
+        NSLog(@"[QXBridge] %@.%@ host=%@ mainFrame=%d%@", pluginName, method ?: @"", sourceURL.host ?: @"", message.frameInfo.isMainFrame,
+              allowed ? @"" : [NSString stringWithFormat:@" 拒绝: %@", rejectReason]);
+    }
+    if (!allowed) {
+        if (callback.onFail) {
+            callback.onFail(@{ @"code": @(QX_ErrorCodeForbidden), @"message": rejectReason ?: @"页面未授权调用原生能力" });
+        }
+        return;
+    }
+
     JDBridgeBasePlugin *plugin = self.jdBridgePluginMap[pluginName];
     if (!plugin) {//first call bridge
         plugin = [[NSClassFromString(pluginName) alloc] init];
@@ -174,6 +243,32 @@ static NSString *KJDBridgeInnerMethod = @"window.JDBridge && window.JDBridge._ha
 {
     NSInteger                  _callbackId;
     BOOL                       _jsInit;
+}
+
+#pragma mark --- 全局配置读写(新增)
+
++ (NSArray<NSString *> *)qx_trustedHosts {
+    return QX_TrustedHosts ?: @[];
+}
+
++ (void)setQx_trustedHosts:(NSArray<NSString *> *)qx_trustedHosts {
+    QX_TrustedHosts = [qx_trustedHosts copy];
+}
+
++ (BOOL)qx_blockSubFrameCalls {
+    return QX_BlockSubFrameCalls;
+}
+
++ (void)setQx_blockSubFrameCalls:(BOOL)qx_blockSubFrameCalls {
+    QX_BlockSubFrameCalls = qx_blockSubFrameCalls;
+}
+
++ (BOOL)qx_logEnabled {
+    return QX_LogEnabled;
+}
+
++ (void)setQx_logEnabled:(BOOL)qx_logEnabled {
+    QX_LogEnabled = qx_logEnabled;
 }
 
 + (nullable JDBridgeManager *)bridgeForWebView:(WKWebView *)webView{

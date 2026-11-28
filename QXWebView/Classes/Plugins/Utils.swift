@@ -41,6 +41,8 @@ class Utils {
     case timeout = 1004
     /// 功能未实现 / 不支持
     case unsupported = 1005
+    /// 页面未授权调用(可信域名 / iframe 限制,见 JDBridgeManager.qx_trustedHosts)。新增,不影响已有错误码
+    case forbidden = 1006
 }
 
 /// JDBridge `onFail` 参数构造工具

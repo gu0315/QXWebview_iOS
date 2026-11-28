@@ -37,6 +37,20 @@ NS_ASSUME_NONNULL_BEGIN
 //you may have the same bridge with WKScriptMessageHandler. just turn your bridge instance here.
 @property(nonatomic, weak)id<WKScriptMessageHandler>       jdBridgeDelegate;
 
+#pragma mark - 全局配置(新增,默认值 = 原有行为,已接入宿主不设置则无任何变化)
+
+/// 可信域名。默认空数组 = 不限制(原有行为)。
+/// 非空时:发起调用的页面(frame)host 不在列表内的桥接调用会被拒绝(错误码 1006),
+/// 支持子域名(配 "cheryge.com" 可匹配 "a.cheryge.com",也可写 "*.cheryge.com"),本地 file:// 页面始终放行;
+/// 内部 _jdbridge 通道(桥初始化、JS 回包)不受影响。建议在创建任何 WebView 之前设置。
+@property (class, nonatomic, copy) NSArray<NSString *> *qx_trustedHosts;
+
+/// 是否拒绝 iframe(非主框架)发起的桥接调用。默认 NO(原有行为)。
+@property (class, nonatomic, assign) BOOL qx_blockSubFrameCalls;
+
+/// 是否打印桥接调用日志([QXBridge] 插件.方法 / 来源 host / 拒绝原因)。默认 NO(原有行为)。
+@property (class, nonatomic, assign) BOOL qx_logEnabled;
+
 /// return a  manager
 /// @param webView  wkwebview instance only, or will return nil.
 /// important : JDBridgeManager ----> weak ----> webView, so you must make it strong in other instance

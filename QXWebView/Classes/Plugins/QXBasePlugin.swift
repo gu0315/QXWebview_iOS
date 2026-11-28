@@ -70,9 +70,111 @@ public class QXBasePlugin: JDBridgeBasePlugin {
         case "notifyFirstRender":
             handleNotifyFirstRender(callback: callback)
             return true
+        // ---- 以下为新增 action,只新增分支,不改动上面任何已有 action ----
+        case "getSDKInfo":
+            handleGetSDKInfo(callback: callback)
+            return true
+        case "getSafeAreaInsets":
+            handleGetSafeAreaInsets(callback: callback)
+            return true
+        case "canOpenUrl":
+            handleCanOpenUrl(params: params, callback: callback)
+            return true
+        case "closeWebView":
+            handleCloseWebView(callback: callback)
+            return true
         default:
             callback.onFail(NSError(domain: "DeviceInfoPlugin", code: 1001, userInfo: [NSLocalizedDescriptionKey: "未知操作"]))
             return false
+        }
+    }
+
+    // MARK: - 新增能力(H5 能力探测 / 安全区 / 安装检测 / 关闭容器)
+
+    /// 能力级别:H5 用来判断可用的新能力。1 = getSDKInfo / getSafeAreaInsets / canOpenUrl / closeWebView(三端一致)。
+    /// 旧版 SDK 没有 getSDKInfo,调用会失败,H5 据此视为 apiLevel 0。
+    static let apiLevel = 1
+
+    /// 各插件支持的 action(与各插件 excute 的 case 保持同步)
+    static let supportedActions: [String: [String]] = [
+        "QXBasePlugin": [
+            "scanQRCode", "getDeviceInfo", "goBack", "location", "downloadAndOpenFile", "openMap",
+            "setNavigationBarStyle", "openWebView", "closeWithResult", "openUrl", "chooseImage",
+            "setWebCacheToken", "setStorage", "getStorage", "removeStorage", "clearStorage", "notifyFirstRender",
+            "getSDKInfo", "getSafeAreaInsets", "canOpenUrl", "closeWebView",
+        ],
+        "QXLifecyclePlugin": ["subscribePageLifecycle", "unsubscribePageLifecycle", "getPageLifecycleState"],
+        // openPage 之外的方法透传给宿主 QXWebViewHostDelegate,是否支持由宿主决定
+        "QXHostBridgePlugin": ["openPage"],
+        "QXBlePlugin": [
+            "openBluetoothAdapter", "startBluetoothDevicesDiscovery", "stopBluetoothDevicesDiscovery",
+            "createBLEConnection", "getBLEDeviceServices", "getBLEDeviceCharacteristics", "closeBLEConnection",
+            "writeBLECharacteristicValue", "notifyBLECharacteristicValueChange", "requestBluetoothPermission",
+            "checkBluetoothPermission", "openAppSettings", "closeBluetoothAdapter", "getBluetoothAdapterState",
+            "getBluetoothDevices",
+        ],
+    ]
+
+    /// SDK 信息:{ platform, sdkVersion, apiLevel, actions }
+    private func handleGetSDKInfo(callback: JDBridgeCallBack) {
+        let version = Bundle(for: QXBasePlugin.self).infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+        callback.onSuccess([
+            "platform": "ios",
+            "sdkVersion": version,
+            "apiLevel": QXBasePlugin.apiLevel,
+            "actions": QXBasePlugin.supportedActions,
+        ])
+    }
+
+    /// 安全区(pt,= CSS px):{ top, bottom, left, right, statusBarHeight }
+    /// 返回系统 UI(状态栏 / 刘海 / Home 指示条)与 WebView 实际重叠的部分(= WebView 容器的 safeAreaInsets):
+    /// 沉浸式下为真实遮挡,非沉浸式(容器已避让)时 top 为 0,H5 不会重复避让。与 Android 含义一致。
+    /// 不影响 getDeviceInfo 原有字段。
+    private func handleGetSafeAreaInsets(callback: JDBridgeCallBack) {
+        DispatchQueue.main.async {
+            let webVC = callback.findWebViewController()
+            let window = webVC?.view.window
+                ?? UIApplication.shared.windows.first(where: { $0.isKeyWindow })
+            let insets = webVC?.webView?.safeAreaInsets ?? window?.safeAreaInsets ?? .zero
+            let statusBarHeight = window?.windowScene?.statusBarManager?.statusBarFrame.height ?? insets.top
+            callback.onSuccess([
+                "top": insets.top,
+                "bottom": insets.bottom,
+                "left": insets.left,
+                "right": insets.right,
+                "statusBarHeight": statusBarHeight,
+            ])
+        }
+    }
+
+    /// 能否打开某个 URL / scheme:{ canOpen }
+    /// 注意:查询第三方 scheme 需宿主在 Info.plist 的 LSApplicationQueriesSchemes 里声明,未声明的一律返回 false
+    private func handleCanOpenUrl(params: [AnyHashable: Any], callback: JDBridgeCallBack) {
+        guard let urlString = (params["url"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !urlString.isEmpty,
+              let url = URL(string: urlString) else {
+            callback.onFail(QXBridgeError.invalidParams("url 不能为空或格式不正确", domain: errorDomain))
+            return
+        }
+        DispatchQueue.main.async {
+            callback.onSuccess(["canOpen": UIApplication.shared.canOpenURL(url)])
+        }
+    }
+
+    /// 关闭当前 WebView 容器(与 Android / 鸿蒙 closeWebView 对齐)。
+    /// 不回传结果;打开方若在等结果,走容器原有的返回兜底(与用户点返回一致)。
+    private func handleCloseWebView(callback: JDBridgeCallBack) {
+        DispatchQueue.main.async {
+            guard let webVC = callback.findWebViewController() else {
+                callback.onFail(QXBridgeError.notFound("未找到WebViewController", domain: self.errorDomain))
+                return
+            }
+            if let nav = webVC.navigationController, nav.viewControllers.count > 1 {
+                nav.popViewController(animated: true)
+            } else {
+                webVC.dismiss(animated: true, completion: nil)
+            }
+            callback.onSuccess(["success": true])
         }
     }
 
