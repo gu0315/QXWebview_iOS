@@ -41,4 +41,17 @@ import UIKit
                                                    methodName: String,
                                                    params: [String: Any]?,
                                                    completion: @escaping (Any?) -> Void)
+
+    /// SDK 请求调用宿主 APP 的自定义方法（支持回传中间状态，如 进行中 → 已完成）
+    /// 仅作为增量能力开放：实现后自定义方法优先走此方法，未实现时回退到上面两个旧方法，行为不变。
+    /// - Parameters:
+    ///   - progress: 回传中间状态，可调用多次，H5 的 progress 回调收到；completion 之后再调会被忽略
+    ///   - completion: 最终结果，只认第一次调用，调用后本次调用结束
+    /// progress / completion 均可在任意线程调用，SDK 内部切主线程执行 JS。
+    /// 不需要中间状态的方法直接调 completion 即可。
+    @objc optional func webViewRequestCustomMethod(webViewController: QXWebViewController,
+                                                   methodName: String,
+                                                   params: [String: Any]?,
+                                                   progress: @escaping (Any?) -> Void,
+                                                   completion: @escaping (Any?) -> Void)
 }

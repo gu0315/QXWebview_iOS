@@ -65,6 +65,19 @@ public class QXHostBridgePlugin: JDBridgeBasePlugin {
     
     private func callCustomMethod(_ methodName: String, params: [String: Any], callback: JDBridgeCallBack) {
         if let context = hostContext(for: callback) {
+            // 新增:带中间状态的代理方法优先;宿主未实现时继续走下方原有方法,行为不变
+            if let viewController = context.viewController {
+                let state = QXHostCallState()
+                if let _ = context.delegate.webViewRequestCustomMethod?(webViewController: viewController, methodName: methodName, params: params, progress: { [weak self] data in
+                    guard state.isActive else { return }
+                    self?.callbackProgress(data: data ?? ["success": true], callback: callback)
+                }, completion: { [weak self] result in
+                    guard state.finish() else { return }
+                    self?.callbackSuccess(data: result ?? ["success": true], callback: callback)
+                }) {
+                    return
+                }
+            }
             if let viewController = context.viewController,
                let _ = context.delegate.webViewRequestCustomMethod?(webViewController: viewController, methodName: methodName, params: params, completion: { [weak self] result in
                     self?.callbackSuccess(data: result ?? ["success": true], callback: callback)
@@ -86,10 +99,34 @@ public class QXHostBridgePlugin: JDBridgeBasePlugin {
         callback.onSuccess(data)
     }
     
+    /// 中间状态:progress 传 0(<1)时 complete=false,H5 的 progress 回调收到,callbackId 保留
+    private func callbackProgress(data: Any, callback: JDBridgeCallBack) {
+        callback.onSuccessProgress(data, 0)
+    }
+
     private func callbackError(message: String, callback: JDBridgeCallBack) {
-        let error = NSError(domain: "QXHostBridgePlugin", 
-                           code: -1, 
+        let error = NSError(domain: "QXHostBridgePlugin",
+                           code: -1,
                            userInfo: [NSLocalizedDescriptionKey: message])
         callback.onFail(error)
+    }
+}
+
+/// 一次宿主调用的状态:completion 只认第一次,之后的 progress 忽略。宿主可能在任意线程回调,加锁。
+private final class QXHostCallState {
+    private let lock = NSLock()
+    private var finished = false
+
+    var isActive: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return !finished
+    }
+
+    /// 首次调用返回 true 并标记结束;之后返回 false
+    func finish() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if finished { return false }
+        finished = true
+        return true
     }
 }

@@ -94,6 +94,9 @@ class ViewController: UIViewController {
 
     private lazy var frChargeButton = Self.makeQuickButton(title: "进入充电 H5（fr-charge-web）")
     private lazy var frHomeChargeButton = Self.makeQuickButton(title: "进入家充 H5（fr-home-charge-web）")
+    private lazy var progressTestButton = Self.makeQuickButton(title: "测试宿主进度回调（bridge_test）")
+    /// 启动参数带 -qxAutoTest 时自动打开测试页并跑进度回调测试（真机自动验证用），只触发一次
+    private var autoTestTriggered = false
 
     private static func makeQuickButton(title: String) -> UIButton {
         let button = UIButton(type: .system)
@@ -113,6 +116,33 @@ class ViewController: UIViewController {
     @objc private func enterFrHomeChargeAction() {
         urlField.text = frHomeChargeH5Url
         enterH5Action()
+    }
+
+    @objc private func progressTestAction() {
+        openBridgeTest(autoRun: false)
+    }
+
+    private func openBridgeTest(autoRun: Bool, hash: String = "autotest") {
+        guard let fileURL = Bundle.main.url(forResource: "bridge_test", withExtension: "html") else {
+            showAlert(title: "提示", message: "找不到 bridge_test.html")
+            return
+        }
+        let url = autoRun ? fileURL.absoluteString + "#" + hash : fileURL.absoluteString
+        let vc = QXWebViewController(url: url)
+        vc.hostDelegate = self
+        navigationController?.pushViewController(vc, animated: true)
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        let args = ProcessInfo.processInfo.arguments
+        if !autoTestTriggered && args.contains("-qxAutoTest") {
+            autoTestTriggered = true
+            openBridgeTest(autoRun: true)
+        } else if !autoTestTriggered && args.contains("-qxAutoTestClose") {
+            autoTestTriggered = true
+            openBridgeTest(autoRun: true, hash: "autotest-close")
+        }
     }
 
     // MARK: - Initialization
@@ -175,6 +205,11 @@ class ViewController: UIViewController {
             make.height.equalTo(50)
         }
         frHomeChargeButton.snp.makeConstraints { make in
+            make.height.equalTo(50)
+        }
+        progressTestButton.addTarget(self, action: #selector(progressTestAction), for: .touchUpInside)
+        contentStack.addArrangedSubview(progressTestButton)
+        progressTestButton.snp.makeConstraints { make in
             make.height.equalTo(50)
         }
 
@@ -400,6 +435,46 @@ extension ViewController: QXWebViewHostDelegate {
         default:
             print("未处理的 URL: \(url)")
             completion(["success": false, "message": "未处理的 URL: \(url)", "params": safeParams])
+        }
+    }
+
+    /// 带中间状态的自定义方法：实现后自定义方法优先走这里，其余方法转调下面的原有实现
+    func webViewRequestCustomMethod(webViewController: QXWebViewController, methodName: String, params: [String: Any]?,
+                                    progress: @escaping (Any?) -> Void, completion: @escaping (Any?) -> Void) {
+        switch methodName {
+        case "demoProgress":
+            runDemoProgress(params: params, progress: progress, completion: completion)
+        case "demoReport":
+            // bridge_test.html 回报的测试结果
+            let text = (try? JSONSerialization.data(withJSONObject: params ?? [:])).flatMap { String(data: $0, encoding: .utf8) } ?? "\(params ?? [:])"
+            NSLog("[ProgressTest] %@", text)
+            print("[ProgressTest] \(text)")
+            completion(nil)
+        default:
+            webViewRequestCustomMethod(methodName: methodName, params: params, completion: completion)
+        }
+    }
+
+    /// 模拟「宿主调其它 SDK、多次回传状态」：立即回 processing，后台线程每隔 intervalMs 回 charging-N，最后回 done；
+    /// done 之后故意再回一次 progress 和 completion，验证 SDK 会忽略
+    private func runDemoProgress(params: [String: Any]?, progress: @escaping (Any?) -> Void, completion: @escaping (Any?) -> Void) {
+        let interval = (params?["intervalMs"] as? NSNumber)?.doubleValue ?? 800
+        let steps = (params?["steps"] as? NSNumber)?.intValue ?? 3
+        func payload(_ status: String) -> [String: Any] {
+            ["status": status, "time": Int(Date().timeIntervalSince1970 * 1000)]
+        }
+        progress(payload("processing"))
+        DispatchQueue.global().async {
+            for n in 1...max(steps, 1) {
+                Thread.sleep(forTimeInterval: interval / 1000)
+                progress(payload("charging-\(n)"))
+            }
+            Thread.sleep(forTimeInterval: interval / 1000)
+            completion(payload("done"))
+            Thread.sleep(forTimeInterval: 0.3)
+            progress(payload("late"))
+            completion(payload("duplicate"))
+            NSLog("[ProgressTest] demoProgress host finished")
         }
     }
 
