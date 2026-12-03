@@ -65,18 +65,10 @@ public class QXHostBridgePlugin: JDBridgeBasePlugin {
     
     private func callCustomMethod(_ methodName: String, params: [String: Any], callback: JDBridgeCallBack) {
         if let context = hostContext(for: callback) {
-            // 新增:带中间状态的代理方法优先;宿主未实现时继续走下方原有方法,行为不变
-            if let viewController = context.viewController {
-                let state = QXHostCallState()
-                if let _ = context.delegate.webViewRequestCustomMethod?(webViewController: viewController, methodName: methodName, params: params, progress: { [weak self] data in
-                    guard state.isActive else { return }
-                    self?.callbackProgress(data: data ?? ["success": true], callback: callback)
-                }, completion: { [weak self] result in
-                    guard state.finish() else { return }
-                    self?.callbackSuccess(data: result ?? ["success": true], callback: callback)
-                }) {
-                    return
-                }
+            // H5 传了 progress 才优先走带中间状态的代理方法;没传的(旧 H5)仍走下方原有方法
+            if callback.acceptsProgress,
+               callProgressMethod(methodName, params: params, context: context, callback: callback) {
+                return
             }
             if let viewController = context.viewController,
                let _ = context.delegate.webViewRequestCustomMethod?(webViewController: viewController, methodName: methodName, params: params, completion: { [weak self] result in
@@ -89,10 +81,31 @@ public class QXHostBridgePlugin: JDBridgeBasePlugin {
             }) {
                 return
             }
+            // 宿主只实现了带中间状态的方法时兜底,H5 只收到最终结果
+            if callProgressMethod(methodName, params: params, context: context, callback: callback) {
+                return
+            }
             callbackError(message: "宿主 APP 未实现 delegate 或未设置 hostDelegate", callback: callback)
         } else {
             callbackError(message: "宿主 APP 未实现 delegate 或未设置 hostDelegate", callback: callback)
         }
+    }
+
+    /// 调用带中间状态的代理方法;宿主未实现时返回 false
+    private func callProgressMethod(_ methodName: String,
+                                    params: [String: Any],
+                                    context: (delegate: QXWebViewHostDelegate, viewController: QXWebViewController?),
+                                    callback: JDBridgeCallBack) -> Bool {
+        guard let viewController = context.viewController else { return false }
+        let state = QXHostCallState()
+        let called: Void? = context.delegate.webViewRequestCustomMethod?(webViewController: viewController, methodName: methodName, params: params, progress: { [weak self] data in
+            guard callback.acceptsProgress, state.isActive else { return }
+            self?.callbackProgress(data: data ?? ["success": true], callback: callback)
+        }, completion: { [weak self] result in
+            guard state.finish() else { return }
+            self?.callbackSuccess(data: result ?? ["success": true], callback: callback)
+        })
+        return called != nil
     }
     
     private func callbackSuccess(data: Any, callback: JDBridgeCallBack) {

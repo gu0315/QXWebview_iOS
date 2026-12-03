@@ -438,18 +438,12 @@ extension ViewController: QXWebViewHostDelegate {
         }
     }
 
-    /// 带中间状态的自定义方法：实现后自定义方法优先走这里，其余方法转调下面的原有实现
+    /// 带中间状态的自定义方法：H5 传了 progress 时走这里，其余方法转调下面的原有实现
     func webViewRequestCustomMethod(webViewController: QXWebViewController, methodName: String, params: [String: Any]?,
                                     progress: @escaping (Any?) -> Void, completion: @escaping (Any?) -> Void) {
         switch methodName {
         case "demoProgress":
             runDemoProgress(params: params, progress: progress, completion: completion)
-        case "demoReport":
-            // bridge_test.html 回报的测试结果
-            let text = (try? JSONSerialization.data(withJSONObject: params ?? [:])).flatMap { String(data: $0, encoding: .utf8) } ?? "\(params ?? [:])"
-            NSLog("[ProgressTest] %@", text)
-            print("[ProgressTest] \(text)")
-            completion(nil)
         default:
             webViewRequestCustomMethod(methodName: methodName, params: params, completion: completion)
         }
@@ -480,6 +474,12 @@ extension ViewController: QXWebViewHostDelegate {
 
     func webViewRequestCustomMethod(methodName: String, params: [String: Any]?, completion: @escaping (Any?) -> Void) {
         switch methodName {
+        case "demoReport":
+            // bridge_test.html 回报的测试结果
+            let text = (try? JSONSerialization.data(withJSONObject: params ?? [:])).flatMap { String(data: $0, encoding: .utf8) } ?? "\(params ?? [:])"
+            NSLog("[ProgressTest] %@", text)
+            print("[ProgressTest] \(text)")
+            completion(nil)
         case "getToken":
             completion(["token": "xxx"])
         case "getUserInfo":

@@ -43,7 +43,7 @@ import UIKit
                                                    completion: @escaping (Any?) -> Void)
 
     /// SDK 请求调用宿主 APP 的自定义方法（支持回传中间状态，如 进行中 → 已完成）
-    /// 仅作为增量能力开放：实现后自定义方法优先走此方法，未实现时回退到上面两个旧方法，行为不变。
+    /// 仅作为增量能力开放：H5 调用时传了 progress 才优先走此方法；没传 progress 或未实现此方法时走上面两个旧方法，行为不变。
     /// - Parameters:
     ///   - progress: 回传中间状态，可调用多次，H5 的 progress 回调收到；completion 之后再调会被忽略
     ///   - completion: 最终结果，只认第一次调用，调用后本次调用结束

@@ -162,6 +162,8 @@ static BOOL QX_IsCallAllowed(WKScriptMessage *message, NSString *pluginName, NSS
     
     JDBridgeCallBack *callback = [JDBridgeCallBack callback]; //once call one callback
     callback.message = message;
+    id hasProgress = body[KJDBridgeHasProgress];
+    callback.acceptsProgress = [hasProgress isKindOfClass:[NSNumber class]] && [hasProgress boolValue];
 
     // 新增:可信域名 / iframe 限制 + 调用日志。默认配置下 allowed 恒为 YES、不打日志,原有流程不变
     NSString *rejectReason = nil;

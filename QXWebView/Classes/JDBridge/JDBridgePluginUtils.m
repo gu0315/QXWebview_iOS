@@ -37,6 +37,7 @@ NSString *KJDBridgeData              = @"data";
 NSString *KJDBridgeStatus            = @"status";
 NSString *KJDBridgeComplete          = @"complete";
 NSString *KJDBridgeProgress          = @"progress";
+NSString *KJDBridgeHasProgress       = @"hasProgress";
 NSString *KJDBridgePlugin            = @"plugin";
 
 

@@ -75,6 +75,9 @@ typedef void(^ErrorCallBack)(id arg);
 /// fail block, return an error
 @property(nonatomic, copy, readonly)ErrorCallBack                           onFail;
 
+/// H5 本次调用是否传了 progress 回调(报文 hasProgress);旧 H5 不带该字段,恒为 NO
+@property(nonatomic, assign)BOOL                                            acceptsProgress;
+
 /// return the webviewcontroller
 @property(nonatomic, strong, readonly)UIViewController                      *webViewController;
 
