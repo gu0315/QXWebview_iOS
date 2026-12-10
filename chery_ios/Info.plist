@@ -25,6 +25,8 @@
 		<string>baidumap</string>
 		<string>weixinULAPI</string>
 		<string>weixin</string>
+		<string>alipays</string>
+		<string>alipay</string>
 	</array>
 	<key>NSBluetoothWhenInUseUsageDescription</key>
 	<string>蓝牙</string>
