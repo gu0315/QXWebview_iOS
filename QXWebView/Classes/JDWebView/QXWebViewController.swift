@@ -40,6 +40,8 @@ public class QXWebViewController: UIViewController {
     private var previewFileURL: URL!
     private var initialLoadingView: UIView?
     private var initialLoadingWorkItem: DispatchWorkItem?
+    /// 离开页面时记下窗口根控制器,页面移出后用它恢复宿主方向。
+    private weak var orientationRoot: UIViewController?
 
     // MARK: - 布局控制属性
     var isNavigationBarHidden: Bool = true {
@@ -104,17 +106,21 @@ public class QXWebViewController: UIViewController {
 
     public override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        QXPortraitOrientation.refresh(view.window?.rootViewController, enteringPortrait: true)
         QXLifecyclePlugin.dispatchPageLifecycle(webView: webView, type: "pageShow", nativeType: "viewDidAppear")
     }
 
     public override func viewWillDisappear(_ animated: Bool) {
         QXLifecyclePlugin.dispatchPageLifecycle(webView: webView, type: "pageWillHide", nativeType: "viewWillDisappear")
+        orientationRoot = view.window?.rootViewController
         super.viewWillDisappear(animated)
     }
 
     public override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         QXLifecyclePlugin.dispatchPageLifecycle(webView: webView, type: "pageHide", nativeType: "viewDidDisappear")
+        QXPortraitOrientation.refresh(orientationRoot, enteringPortrait: false)
+        orientationRoot = nil
         // 被 pop 出栈 / 被 dismiss（用户返回，未调用 closeWithResult）=> 回传取消兜底
         if isMovingFromParent || isBeingDismissed, let pageId = hostPageId {
             QXPageResultCenter.shared.cancel(pageId)
@@ -124,6 +130,14 @@ public class QXWebViewController: UIViewController {
     public override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         updateWebViewFrame()
+    }
+
+    public override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
+        return .portrait
+    }
+
+    public override var preferredInterfaceOrientationForPresentation: UIInterfaceOrientation {
+        return .portrait
     }
 
     public override var preferredStatusBarStyle: UIStatusBarStyle {
@@ -146,10 +160,12 @@ public class QXWebViewController: UIViewController {
     public init(url: String) {
         self.urlString = url
         super.init(nibName: nil, bundle: nil)
+        QXPortraitOrientation.install()
     }
 
     required public init?(coder: NSCoder) {
         super.init(coder: coder)
+        QXPortraitOrientation.install()
     }
 
     // MARK: - 私有方法
@@ -621,3 +637,5 @@ extension QXWebViewController: QLPreviewControllerDataSource, QLPreviewControlle
         return self.previewFileURL as QLPreviewItem
     }
 }
+
+extension QXWebViewController: QXPortraitPage {}

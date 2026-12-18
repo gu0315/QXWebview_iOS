@@ -45,6 +45,16 @@ class QXScannerViewController: UIViewController {
         self.init()
         self.completion = completion
         self.modalPresentationStyle = .fullScreen
+        QXPortraitOrientation.install()
+    }
+
+    // 与 H5 容器一致,扫码页只允许竖屏。
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
+        return .portrait
+    }
+
+    override var preferredInterfaceOrientationForPresentation: UIInterfaceOrientation {
+        return .portrait
     }
     
     // MARK: - 生命周期
@@ -480,3 +490,5 @@ extension UIColor {
         self.init(red: r, green: g, blue: b, alpha: 1.0)
     }
 }
+
+extension QXScannerViewController: QXPortraitPage {}

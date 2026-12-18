@@ -43,6 +43,9 @@ final class WebPortraitTests: XCTestCase {
         XCTAssertTrue(web.waitForExistence(timeout: 10))
         XCTAssertTrue(web.waitForNonExistence(timeout: 15))
         XCTAssertTrue(app.buttons["测试宿主进度回调（bridge_test）"].waitForExistence(timeout: 5))
+        // 真机转屏比模拟器慢，等旋转动画结束再判断。
+        let landscape = NSPredicate { _, _ in app.frame.width > app.frame.height }
+        _ = XCTWaiter.wait(for: [expectation(for: landscape, evaluatedWith: nil)], timeout: 5)
         print("QX after goBack: \(app.frame)")
         XCTAssertGreaterThan(app.frame.width, app.frame.height, "返回原生页面后应恢复横屏")
     }

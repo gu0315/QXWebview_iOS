@@ -111,6 +111,8 @@ typedef void(^WebKitAlertBlock)(void);
 - (instancetype)initWithFrame:(CGRect)frame configuration:(nonnull WKWebViewConfiguration *)configuration{
     if (self = [super initWithFrame:frame]) {
         _realWebView = [[WKWebView alloc]initWithFrame:self.bounds configuration:configuration];
+        // 容器随旋转或约束改变尺寸时,WebView 跟着铺满。
+        _realWebView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         _jsBridgeManager = [JDBridgeManager bridgeForWebView:_realWebView];
         _realWebView.UIDelegate = (id<WKUIDelegate>)self;
         _realWebView.navigationDelegate = (id<WKNavigationDelegate>)self;
