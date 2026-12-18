@@ -9,6 +9,7 @@ import UIKit
 import Foundation
 import Network
 import QXWebView
+import WebKit
 @main
 class AppDelegate: UIResponder, UIApplicationDelegate {
 
@@ -39,6 +40,16 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         refreshCurrentWebViewForNetworkRecovery()
     }
 
+    // 仅限制示例 App 当前显示的 QX 页面，其他页面沿用 Info.plist 的方向范围。
+    func application(_ application: UIApplication,
+                     supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        guard let window, window === self.window,
+              findTopWebViewController(from: window.rootViewController) != nil else {
+            return .allButUpsideDown
+        }
+        return .portrait
+    }
+
     /// 显示启动屏幕
     private func showLaunchScreen() {
         // 暂时直接设置主界面，稍后添加启动屏幕
@@ -60,6 +71,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         let rootViewController = ViewController()
         // 创建导航控制器
         let navigationController = UINavigationController(rootViewController: rootViewController)
+        navigationController.delegate = self
         navigationController.navigationBar.isTranslucent = false
         navigationController.navigationBar.barTintColor = .white
         navigationController.navigationBar.tintColor = .systemBlue
@@ -110,6 +122,28 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             return findTopWebViewController(from: presentedViewController)
         }
         return viewController as? QXWebViewController
+    }
+}
+
+extension AppDelegate: UINavigationControllerDelegate {
+    func navigationController(_ navigationController: UINavigationController,
+                              willShow viewController: UIViewController, animated: Bool) {
+        guard let page = viewController as? QXWebViewController else { return }
+        // 横屏时创建的 WKWebView 仍保留初始尺寸，让它跟随容器旋转和布局。
+        for case let container as JDWebViewContainer in page.view.subviews {
+            container.realWebView.frame = container.bounds
+            container.realWebView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        }
+    }
+
+    // 从横屏原生页进入 H5 或返回时，重新查询当前页面支持的方向。
+    func navigationController(_ navigationController: UINavigationController,
+                              didShow viewController: UIViewController, animated: Bool) {
+        if #available(iOS 16.0, *) {
+            navigationController.setNeedsUpdateOfSupportedInterfaceOrientations()
+        } else {
+            UIViewController.attemptRotationToDeviceOrientation()
+        }
     }
 }
 
