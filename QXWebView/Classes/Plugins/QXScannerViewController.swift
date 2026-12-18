@@ -50,11 +50,12 @@ class QXScannerViewController: UIViewController {
 
     // 与 H5 容器一致,扫码页只允许竖屏。
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
-        return .portrait
+        // 宿主不支持竖屏时沿用原有方向,避免找不到共同方向而闪退。
+        return QXPortraitOrientation.appSupportsPortrait ? .portrait : super.supportedInterfaceOrientations
     }
 
     override var preferredInterfaceOrientationForPresentation: UIInterfaceOrientation {
-        return .portrait
+        return QXPortraitOrientation.appSupportsPortrait ? .portrait : super.preferredInterfaceOrientationForPresentation
     }
     
     // MARK: - 生命周期

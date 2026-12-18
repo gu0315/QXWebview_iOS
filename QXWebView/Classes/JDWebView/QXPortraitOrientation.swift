@@ -13,9 +13,21 @@ protocol QXPortraitPage: AnyObject {}
 
 enum QXPortraitOrientation {
 
+    /// 宿主 App 是否支持竖屏(读 Info.plist)。只支持横屏的 App 若强制竖屏,
+    /// 系统找不到共同方向会抛 UIApplicationInvalidInterfaceOrientation 闪退,此时保持原行为。
+    static let appSupportsPortrait: Bool = {
+        let info = Bundle.main.infoDictionary ?? [:]
+        let padKey = "UISupportedInterfaceOrientations~ipad"
+        let key = UIDevice.current.userInterfaceIdiom == .pad && info[padKey] != nil
+            ? padKey : "UISupportedInterfaceOrientations"
+        // 未声明时系统默认支持竖屏。
+        guard let list = info[key] as? [String] else { return true }
+        return list.contains("UIInterfaceOrientationPortrait")
+    }()
+
     /// UINavigationController / UITabBarController 默认不询问子页面支持的方向,
     /// 被 push 进宿主导航栈的 H5 页面单靠自身声明无法生效。这里在栈顶是 SDK 页面时
-    /// 返回竖屏,其余情况仍走原实现,宿主无需改 AppDelegate 或导航控制器。
+    /// 改由该页面决定,其余情况仍走原实现,宿主无需改 AppDelegate 或导航控制器。
     static func install() {
         _ = installed
     }
@@ -49,7 +61,8 @@ enum QXPortraitOrientation {
             viewController.setNeedsUpdateOfSupportedInterfaceOrientations()
         } else {
             // iOS 16 以前 push 竖屏页不会主动旋转,需先把设备方向设为竖屏。
-            if enteringPortrait, UIApplication.shared.qx_interfaceOrientation?.isLandscape == true {
+            if enteringPortrait, appSupportsPortrait,
+               UIApplication.shared.qx_interfaceOrientation?.isLandscape == true {
                 UIDevice.current.setValue(UIInterfaceOrientation.portrait.rawValue, forKey: "orientation")
             }
             UIViewController.attemptRotationToDeviceOrientation()
@@ -72,8 +85,8 @@ enum QXPortraitOrientation {
 
 extension UINavigationController {
     @objc dynamic func qx_supportedInterfaceOrientations() -> UIInterfaceOrientationMask {
-        if QXPortraitOrientation.portraitPage(in: topViewController) != nil {
-            return .portrait
+        if let page = QXPortraitOrientation.portraitPage(in: topViewController) {
+            return page.supportedInterfaceOrientations
         }
         // 交换后这里调用的是原实现。
         return qx_supportedInterfaceOrientations()
@@ -82,8 +95,8 @@ extension UINavigationController {
 
 extension UITabBarController {
     @objc dynamic func qx_supportedInterfaceOrientations() -> UIInterfaceOrientationMask {
-        if QXPortraitOrientation.portraitPage(in: selectedViewController) != nil {
-            return .portrait
+        if let page = QXPortraitOrientation.portraitPage(in: selectedViewController) {
+            return page.supportedInterfaceOrientations
         }
         // 交换后这里调用的是原实现。
         return qx_supportedInterfaceOrientations()

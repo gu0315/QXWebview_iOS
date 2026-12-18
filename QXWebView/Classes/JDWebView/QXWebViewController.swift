@@ -133,11 +133,12 @@ public class QXWebViewController: UIViewController {
     }
 
     public override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
-        return .portrait
+        // 宿主不支持竖屏时沿用原有方向,避免找不到共同方向而闪退。
+        return QXPortraitOrientation.appSupportsPortrait ? .portrait : super.supportedInterfaceOrientations
     }
 
     public override var preferredInterfaceOrientationForPresentation: UIInterfaceOrientation {
-        return .portrait
+        return QXPortraitOrientation.appSupportsPortrait ? .portrait : super.preferredInterfaceOrientationForPresentation
     }
 
     public override var preferredStatusBarStyle: UIStatusBarStyle {
