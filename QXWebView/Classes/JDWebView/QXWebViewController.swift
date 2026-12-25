@@ -33,6 +33,7 @@ public class QXWebViewController: UIViewController {
     private let permissionPlugin = QXPermissionPlugin()
     private let appStatePlugin = QXAppStatePlugin()
     private let systemPlugin = QXSystemPlugin()
+    private let containerPlugin = QXContainerPlugin()
 
     private func resetPageCapabilities() {
         networkPlugin.resetPage()
@@ -40,10 +41,17 @@ public class QXWebViewController: UIViewController {
         permissionPlugin.resetPage()
         appStatePlugin.resetPage()
         systemPlugin.resetPage()
+        containerPlugin.resetPage()
     }
     /// 加载的URL
     var urlString: String?
     private var navigationBarStyleOverride: UIBarStyle?
+    /// H5 临时指定的状态栏文字颜色，只改颜色，不影响布局。
+    var statusBarStyleOverride: UIStatusBarStyle? {
+        didSet {
+            if oldValue != statusBarStyleOverride { setNeedsStatusBarAppearanceUpdate() }
+        }
+    }
 
     @objc public weak var hostDelegate: QXWebViewHostDelegate?
 
@@ -108,6 +116,8 @@ public class QXWebViewController: UIViewController {
         webView.registerPlugin(withName: "QXAppStatePlugin", plugin: appStatePlugin)
         systemPlugin.presenter = self
         webView.registerPlugin(withName: "QXSystemPlugin", plugin: systemPlugin)
+        containerPlugin.controller = self
+        webView.registerPlugin(withName: "QXContainerPlugin", plugin: containerPlugin)
         QXLifecyclePlugin.dispatchPageLifecycle(webView: webView, type: "pageLoad", nativeType: "viewDidLoad")
         // 入口 HTML 由服务端响应头 `Cache-Control: no-cache` + `ETag` 控制,
         // WKWebView 默认策略即可命中 304/重拉,H5 更新即时生效;
@@ -166,6 +176,7 @@ public class QXWebViewController: UIViewController {
     }
 
     public override var preferredStatusBarStyle: UIStatusBarStyle {
+        if let style = statusBarStyleOverride { return style }
         if isImmersiveStatusBar {
             return .lightContent
         } else {

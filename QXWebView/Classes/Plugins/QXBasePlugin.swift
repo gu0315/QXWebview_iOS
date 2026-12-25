@@ -94,14 +94,21 @@ public class QXBasePlugin: JDBridgeBasePlugin {
     /// 能力级别:H5 用来判断可用的新能力。1 = getSDKInfo / getSafeAreaInsets / canOpenUrl / closeWebView(三端一致)。
     /// 旧版 SDK 没有 getSDKInfo,调用会失败,H5 据此视为 apiLevel 0。
     // 2 = 网络状态、权限管理、应用前后台、系统交互和独立蓝牙开关监听。
-    static let apiLevel = 2
+    // 3 = 屏幕亮度、震动、联系人选择、图片分享和容器能力。
+    static let apiLevel = 3
 
     /// 各插件支持的 action(与各插件 excute 的 case 保持同步)
     static let supportedActions: [String: [String]] = [
         "QXNetworkPlugin": ["getNetworkStatus", "subscribeNetworkStatus", "unsubscribeNetworkStatus"],
         "QXPermissionPlugin": ["checkPermission", "requestPermission"],
         "QXAppStatePlugin": ["getAppState", "subscribeAppState", "unsubscribeAppState"],
-        "QXSystemPlugin": ["setClipboardData", "share", "saveImageToAlbum", "setKeepScreenOn"],
+        "QXSystemPlugin": [
+            "setClipboardData", "share", "saveImageToAlbum", "setKeepScreenOn", "getScreenBrightness",
+            "setScreenBrightness", "vibrate", "shareImage", "chooseContact",
+        ],
+        "QXContainerPlugin": [
+            "canGoBack", "setStatusBarStyle", "hideKeyboard", "subscribeKeyboardHeight", "unsubscribeKeyboardHeight",
+        ],
         "QXBluetoothStatePlugin": ["subscribeBluetoothAdapterState", "unsubscribeBluetoothAdapterState"],
         "QXBasePlugin": [
             "scanQRCode", "getDeviceInfo", "goBack", "location", "downloadAndOpenFile", "openMap",

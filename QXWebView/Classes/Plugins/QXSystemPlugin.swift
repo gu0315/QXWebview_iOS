@@ -1,3 +1,5 @@
+import AudioToolbox
+import ContactsUI
 import ImageIO
 import Photos
 import UIKit
@@ -10,6 +12,11 @@ final class QXSystemPlugin: JDBridgeBasePlugin {
     private var keepScreenOn = false
     private var visible = false
     private var saveID: UUID?
+    private var shareID: UUID?
+    private var brightness: CGFloat?
+    private var appActive = true
+    private var contactCallback: JDBridgeCallBack?
+    private weak var contactPicker: CNContactPickerViewController?
 
     override func excute(_ action: String, params: [AnyHashable: Any]?, callback: JDBridgeCallBack) -> Bool {
         switch action {
@@ -18,19 +25,53 @@ final class QXSystemPlugin: JDBridgeBasePlugin {
             UIPasteboard.general.string = text
         case "share":
             guard let text = validText(params?["text"]) else { return invalid(callback) }
-            guard let vc = presenter, vc.viewIfLoaded?.window != nil,
-                  vc.presentedViewController == nil, !vc.isBeingDismissed else {
-                callback.onFail(QXBridgeError.make(.failure, message: "当前无法显示分享面板"))
+            presentShare(text, title: params?["title"] as? String, callback: callback)
+            return true
+        case "shareImage":
+            guard let value = params?["base64"] as? String, !value.isEmpty,
+                  value.utf8.count <= 6990540 else { return invalid(callback) }
+            guard shareID == nil else {
+                callback.onFail(QXBridgeError.make(.failure, message: "已有图片正在分享"))
                 return true
             }
-            let sheet = UIActivityViewController(activityItems: [text], applicationActivities: nil)
-            sheet.title = params?["title"] as? String
-            if let popover = sheet.popoverPresentationController {
-                popover.sourceView = vc.view
-                popover.sourceRect = CGRect(x: vc.view.bounds.midX, y: vc.view.bounds.midY, width: 1, height: 1)
-                popover.permittedArrowDirections = []
+            let id = UUID()
+            shareID = id
+            let title = params?["title"] as? String
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                let image = Self.decode(value).flatMap { UIImage(data: $0) }
+                DispatchQueue.main.async {
+                    guard let self = self, self.shareID == id else { return }
+                    self.shareID = nil
+                    guard let image = image else {
+                        _ = self.invalid(callback)
+                        return
+                    }
+                    self.presentShare(image, title: title, callback: callback)
+                }
             }
-            vc.present(sheet, animated: true)
+            return true
+        case "getScreenBrightness":
+            callback.onSuccess(["value": QXScreenBrightness.current])
+            return true
+        case "setScreenBrightness":
+            guard let number = params?["value"] as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+                  number.doubleValue == -1 || (0...1).contains(number.doubleValue) else { return invalid(callback) }
+            setBrightness(number.doubleValue < 0 ? nil : CGFloat(number.doubleValue))
+        case "vibrate":
+            guard let type = params?["type"] as? String, ["short", "long"].contains(type) else { return invalid(callback) }
+            // 仅 iPhone 有振动马达。
+            guard UIDevice.current.model.hasPrefix("iPhone") else {
+                callback.onFail(QXBridgeError.make(.unsupported, message: "设备不支持震动"))
+                return true
+            }
+            if type == "short" {
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            } else {
+                AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)
+            }
+        case "chooseContact":
+            chooseContact(callback)
+            return true
         case "setKeepScreenOn":
             guard let value = params?["keepScreenOn"] as? NSNumber,
                   CFGetTypeID(value) == CFBooleanGetTypeID() else { return invalid(callback) }
@@ -63,6 +104,89 @@ final class QXSystemPlugin: JDBridgeBasePlugin {
         }
         callback.onSuccess(["success": true])
         return true
+    }
+
+    private func canPresent(_ vc: UIViewController) -> Bool {
+        vc.viewIfLoaded?.window != nil && vc.presentedViewController == nil && !vc.isBeingDismissed
+    }
+
+    private func presentShare(_ item: Any, title: String?, callback: JDBridgeCallBack) {
+        guard let vc = presenter, canPresent(vc) else {
+            callback.onFail(QXBridgeError.make(.failure, message: "当前无法显示分享面板"))
+            return
+        }
+        let sheet = UIActivityViewController(activityItems: [item], applicationActivities: nil)
+        sheet.title = title
+        if item is UIImage {
+            // 宿主没有对应用途说明时，系统的这两个入口会让应用闪退。
+            let actions: [(UIActivity.ActivityType, String)] = [
+                (.saveToCameraRoll, "NSPhotoLibraryAddUsageDescription"), (.assignToContact, "NSContactsUsageDescription")
+            ]
+            sheet.excludedActivityTypes = actions.filter { Bundle.main.object(forInfoDictionaryKey: $0.1) == nil }.map { $0.0 }
+        }
+        if let popover = sheet.popoverPresentationController {
+            popover.sourceView = vc.view
+            popover.sourceRect = CGRect(x: vc.view.bounds.midX, y: vc.view.bounds.midY, width: 1, height: 1)
+            popover.permittedArrowDirections = []
+        }
+        vc.present(sheet, animated: true)
+        callback.onSuccess(["success": true])
+    }
+
+    // 系统选择器在独立进程中运行，应用只拿到用户选中的号码，无需通讯录权限。
+    private func chooseContact(_ callback: JDBridgeCallBack) {
+        if contactPicker?.presentingViewController == nil { finishContact(nil) }
+        guard contactCallback == nil, let vc = presenter, canPresent(vc) else {
+            callback.onFail(QXBridgeError.make(.failure, message: "当前无法打开联系人选择"))
+            return
+        }
+        let picker = CNContactPickerViewController()
+        picker.delegate = self
+        picker.displayedPropertyKeys = [CNContactPhoneNumbersKey]
+        picker.predicateForEnablingContact = NSPredicate(format: "phoneNumbers.@count > 0")
+        picker.predicateForSelectionOfContact = NSPredicate(format: "phoneNumbers.@count == 1")
+        contactCallback = callback
+        contactPicker = picker
+        vc.present(picker, animated: true)
+    }
+
+    private func finishContact(_ result: [String: Any]?) {
+        guard let callback = contactCallback else { return }
+        contactCallback = nil
+        if let result = result {
+            callback.onSuccess(result)
+        } else {
+            callback.onFail(QXBridgeError.make(.cancelled, message: "已取消选择"))
+        }
+    }
+
+    private func setBrightness(_ value: CGFloat?) {
+        let center = NotificationCenter.default
+        if brightness == nil, value != nil {
+            appActive = UIApplication.shared.applicationState == .active
+            center.addObserver(self, selector: #selector(activeChanged(_:)),
+                               name: UIApplication.willResignActiveNotification, object: nil)
+            center.addObserver(self, selector: #selector(activeChanged(_:)),
+                               name: UIApplication.didBecomeActiveNotification, object: nil)
+        } else if value == nil {
+            center.removeObserver(self)
+        }
+        brightness = value
+        updateBrightness()
+    }
+
+    // 进入后台后再改亮度不生效，因此在失去活跃状态时就恢复。
+    @objc private func activeChanged(_ notification: Notification) {
+        appActive = notification.name == UIApplication.didBecomeActiveNotification
+        updateBrightness()
+    }
+
+    private func updateBrightness() {
+        if let value = brightness, visible, appActive {
+            QXScreenBrightness.hold(owner, value: value)
+        } else {
+            QXScreenBrightness.release(owner)
+        }
     }
 
     private func invalid(_ callback: JDBridgeCallBack) -> Bool {
@@ -134,6 +258,7 @@ final class QXSystemPlugin: JDBridgeBasePlugin {
     func setVisible(_ visible: Bool) {
         self.visible = visible
         updateScreen()
+        updateBrightness()
     }
 
     // UIApplication 的开关是进程级的。最后一个可见页面退出时恢复宿主原值。
@@ -153,7 +278,32 @@ final class QXSystemPlugin: JDBridgeBasePlugin {
         saveID = nil
         keepScreenOn = false
         updateScreen()
+        shareID = nil
+        setBrightness(nil)
+        contactCallback = nil
+        if let picker = contactPicker, picker.presentingViewController != nil { picker.dismiss(animated: false) }
+        contactPicker = nil
     }
 
     deinit { resetPage() }
+}
+
+extension QXSystemPlugin: CNContactPickerDelegate {
+    // 只有一个号码时直接选中联系人，多个号码时由用户在详情里选。
+    func contactPicker(_ picker: CNContactPickerViewController, didSelect contact: CNContact) {
+        finish(contact, phone: contact.phoneNumbers.first?.value)
+    }
+
+    func contactPicker(_ picker: CNContactPickerViewController, didSelect property: CNContactProperty) {
+        finish(property.contact, phone: property.value as? CNPhoneNumber)
+    }
+
+    func contactPickerDidCancel(_ picker: CNContactPickerViewController) {
+        finishContact(nil)
+    }
+
+    private func finish(_ contact: CNContact, phone: CNPhoneNumber?) {
+        finishContact(["name": CNContactFormatter.string(from: contact, style: .fullName) ?? "",
+                       "phone": phone?.stringValue ?? ""])
+    }
 }
