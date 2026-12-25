@@ -384,6 +384,8 @@ public class QXWebViewController: UIViewController {
 
     /// 执行WebView的Frame更新（原生AutoLayout，动画版）
     private func performWebViewFrameUpdate() {
+        // 页面还没创建时（如 openWebView 刚设置 navHidden）先跳过，创建后会按最新设置布局。
+        guard webViewTopConstraint != nil else { return }
         UIView.animate(withDuration: 0.25) {
             // 先停用所有约束
             NSLayoutConstraint.deactivate([
