@@ -457,6 +457,17 @@ static BOOL QX_IsCallAllowed(WKScriptMessage *message, NSString *pluginName, NSS
 }
 
 
+- (void)sendPageEventForPlugin:(NSString *)pluginName params:(NSDictionary *)params {
+    // 新页面订阅属于当前文档。临时导航时旧文档仍可能保留，不可把事件转交下一页。
+    [self processNativeCallJsWithParams:@{
+        KJDBridgeStatus: @"0",
+        KJDBridgeParams: params,
+        KJDBridgeMsg: @"",
+        KJDBridgePlugin: pluginName,
+        KJDBridgeCallbackId: [NSString stringWithFormat:@"n2js_%@", @(_callbackId++)]
+    }];
+}
+
 #pragma mark -- js event
 
 - (void)dispatchEvent:(NSString *)eventName{

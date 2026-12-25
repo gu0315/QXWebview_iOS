@@ -83,6 +83,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// for jsbridge: if page is changed, we reset some state
 - (void)resetJsContext;
 
+/// 只发送给已经主动订阅的当前网页，不加入下一网页的启动队列。
+- (void)sendPageEventForPlugin:(NSString *)pluginName
+                        params:(NSDictionary *)params NS_SWIFT_NAME(sendPageEvent(plugin:params:));
+
 /// register default jsPlugin
 /// @param defaultPlugin default jsPlugin
 - (void)registerDefaultPlugin:(JDBridgeBasePlugin *)defaultPlugin;

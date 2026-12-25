@@ -28,6 +28,19 @@ public class QXWebViewController: UIViewController {
     // MARK: - 公开属性
     /// WebView实例
     var webView: JDWebViewContainer!
+    private let networkPlugin = QXNetworkPlugin()
+    private let bluetoothStatePlugin = QXBluetoothStatePlugin()
+    private let permissionPlugin = QXPermissionPlugin()
+    private let appStatePlugin = QXAppStatePlugin()
+    private let systemPlugin = QXSystemPlugin()
+
+    private func resetPageCapabilities() {
+        networkPlugin.resetPage()
+        bluetoothStatePlugin.resetPage()
+        permissionPlugin.resetPage()
+        appStatePlugin.resetPage()
+        systemPlugin.resetPage()
+    }
     /// 加载的URL
     var urlString: String?
     private var navigationBarStyleOverride: UIBarStyle?
@@ -86,6 +99,15 @@ public class QXWebViewController: UIViewController {
         webView.registerPlugin(withName: "QXBlePlugin", plugin: blePlugin)
         webView.registerPlugin(withName: "QXHostBridgePlugin", plugin: hostBridgePlugin)
         webView.registerPlugin(withName: QXLifecyclePlugin.pluginName, plugin: lifecyclePlugin)
+        networkPlugin.container = webView
+        webView.registerPlugin(withName: "QXNetworkPlugin", plugin: networkPlugin)
+        bluetoothStatePlugin.container = webView
+        webView.registerPlugin(withName: "QXBluetoothStatePlugin", plugin: bluetoothStatePlugin)
+        webView.registerPlugin(withName: "QXPermissionPlugin", plugin: permissionPlugin)
+        appStatePlugin.container = webView
+        webView.registerPlugin(withName: "QXAppStatePlugin", plugin: appStatePlugin)
+        systemPlugin.presenter = self
+        webView.registerPlugin(withName: "QXSystemPlugin", plugin: systemPlugin)
         QXLifecyclePlugin.dispatchPageLifecycle(webView: webView, type: "pageLoad", nativeType: "viewDidLoad")
         // 入口 HTML 由服务端响应头 `Cache-Control: no-cache` + `ETag` 控制,
         // WKWebView 默认策略即可命中 304/重拉,H5 更新即时生效;
@@ -106,11 +128,13 @@ public class QXWebViewController: UIViewController {
 
     public override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        systemPlugin.setVisible(true)
         QXPortraitOrientation.refresh(view.window?.rootViewController, enteringPortrait: true)
         QXLifecyclePlugin.dispatchPageLifecycle(webView: webView, type: "pageShow", nativeType: "viewDidAppear")
     }
 
     public override func viewWillDisappear(_ animated: Bool) {
+        systemPlugin.setVisible(false)
         QXLifecyclePlugin.dispatchPageLifecycle(webView: webView, type: "pageWillHide", nativeType: "viewWillDisappear")
         orientationRoot = view.window?.rootViewController
         super.viewWillDisappear(animated)
@@ -566,6 +590,7 @@ public class QXWebViewController: UIViewController {
     deinit {
         initialLoadingWorkItem?.cancel()
         QXLifecyclePlugin.dispatchPageLifecycle(webView: webView, type: "pageDestroy", nativeType: "deinit")
+        resetPageCapabilities()
         QXLifecyclePlugin.clear(webView: webView)
         // 移除通知监听
         NotificationCenter.default.removeObserver(self)
@@ -575,6 +600,12 @@ public class QXWebViewController: UIViewController {
 
 // MARK: - WebViewDelegate实现
 extension QXWebViewController: WebViewDelegate {
+
+    // 导航取消或失败时原文档仍有效，等 WebKit 确认文档替换后再清理。
+    @objc(webView:didCommitNavigation:)
+    public func webView(_ webView: JDWebViewContainer, didCommit navigation: WKNavigation!) {
+        resetPageCapabilities()
+    }
 
     // 网页开始加载时调用
     public func webView(_ webView: JDWebViewContainer, didStartProvisionalNavigation navigation: WKNavigation!) {

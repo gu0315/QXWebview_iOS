@@ -94,6 +94,11 @@
 		509BBAEF3FF0E1EBA2E71601C30473F4 /* TheRouterPattern.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06F212CA7318F96763A84154BCA704BB /* TheRouterPattern.swift */; };
 		5111A0A0934551CD2B9DDB1A1CA79FA7 /* SDAnimatedImageRep.m in Sources */ = {isa = PBXBuildFile; fileRef = 4F6176352E9DDE4853E8FD5015A8612F /* SDAnimatedImageRep.m */; };
 		511A1FC13D6F1DC2D5F4581BC10B71B7 /* QXLifecyclePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC3108FF42BFB273CA6869A6CA0F537B /* QXLifecyclePlugin.swift */; };
+		ABCD05AE9DF51DC26AB11223C10B71B7 /* QXSystemPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABCD05AE9DF51DC26AB11224CA0F537B /* QXSystemPlugin.swift */; };
+		ABCD04AE9DF51DC26AB11223C10B71B7 /* QXAppStatePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABCD04AE9DF51DC26AB11224CA0F537B /* QXAppStatePlugin.swift */; };
+		ABCD03AE9DF51DC26AB11223C10B71B7 /* QXPermissionPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABCD03AE9DF51DC26AB11224CA0F537B /* QXPermissionPlugin.swift */; };
+		ABCD02AE9DF51DC26AB11223C10B71B7 /* QXBluetoothStatePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABCD02AE9DF51DC26AB11224CA0F537B /* QXBluetoothStatePlugin.swift */; };
+		ABCD01AE9DF51DC26AB11223C10B71B7 /* QXNetworkPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABCD01AE9DF51DC26AB11224CA0F537B /* QXNetworkPlugin.swift */; };
 		512B9661FC34235E0EEB3A6D3E319B88 /* MJPropertyType.m in Sources */ = {isa = PBXBuildFile; fileRef = 0B6E275CBE4A993114CC6E7A4C94A3FF /* MJPropertyType.m */; };
 		5174DD2019966DFDC21B8864453ED3DE /* NSObject+MJClass.m in Sources */ = {isa = PBXBuildFile; fileRef = 24AAEB5F62F149E6D20D3E2834D72818 /* NSObject+MJClass.m */; };
 		52137ACB5E0363BBBF2A0E11DF452F57 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 40AD631AE313B0CD7D88FC1215FC7C14 /* PrivacyInfo.xcprivacy */; };
@@ -618,6 +623,11 @@
 		B9DCB5EC0B1CDADD221717CADDF62359 /* SnapKit-SnapKit_Privacy */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; name = "SnapKit-SnapKit_Privacy"; path = SnapKit_Privacy.bundle; sourceTree = BUILT_PRODUCTS_DIR; };
 		BBD7B030ED081F5B8526C4974A550B65 /* SDAsyncBlockOperation.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = SDAsyncBlockOperation.m; path = SDWebImage/Private/SDAsyncBlockOperation.m; sourceTree = "<group>"; };
 		BC3108FF42BFB273CA6869A6CA0F537B /* QXLifecyclePlugin.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = QXLifecyclePlugin.swift; sourceTree = "<group>"; };
+		ABCD05AE9DF51DC26AB11224CA0F537B /* QXSystemPlugin.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = QXSystemPlugin.swift; sourceTree = "<group>"; };
+		ABCD04AE9DF51DC26AB11224CA0F537B /* QXAppStatePlugin.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = QXAppStatePlugin.swift; sourceTree = "<group>"; };
+		ABCD03AE9DF51DC26AB11224CA0F537B /* QXPermissionPlugin.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = QXPermissionPlugin.swift; sourceTree = "<group>"; };
+		ABCD02AE9DF51DC26AB11224CA0F537B /* QXBluetoothStatePlugin.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = QXBluetoothStatePlugin.swift; sourceTree = "<group>"; };
+		ABCD01AE9DF51DC26AB11224CA0F537B /* QXNetworkPlugin.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = QXNetworkPlugin.swift; sourceTree = "<group>"; };
 		BC475790E1A146B04A003F089BAD1247 /* UIImage+Metadata.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = "UIImage+Metadata.h"; path = "SDWebImage/Core/UIImage+Metadata.h"; sourceTree = "<group>"; };
 		BFDFF638D3BDCF5FA86C8367F0796146 /* SDWebImagePrefetcher.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = SDWebImagePrefetcher.h; path = SDWebImage/Core/SDWebImagePrefetcher.h; sourceTree = "<group>"; };
 		C025EAACD2AE9F4B5433FA9E05A447A2 /* _jdbridge.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = _jdbridge.h; sourceTree = "<group>"; };
@@ -1027,6 +1037,11 @@
 				91E60426CEA63AEE0024871D23D4C94D /* QXBlePlugin.swift */,
 				466361B50F3DFAC4AEC7E090502FEC17 /* QXHostBridgePlugin.swift */,
 				BC3108FF42BFB273CA6869A6CA0F537B /* QXLifecyclePlugin.swift */,
+				ABCD05AE9DF51DC26AB11224CA0F537B /* QXSystemPlugin.swift */,
+				ABCD04AE9DF51DC26AB11224CA0F537B /* QXAppStatePlugin.swift */,
+				ABCD03AE9DF51DC26AB11224CA0F537B /* QXPermissionPlugin.swift */,
+				ABCD02AE9DF51DC26AB11224CA0F537B /* QXBluetoothStatePlugin.swift */,
+				ABCD01AE9DF51DC26AB11224CA0F537B /* QXNetworkPlugin.swift */,
 				3867384F5FAF3321B170392B6ABC18D5 /* QXScannerViewController.swift */,
 				52AC9EC9EC6275D83FD99165E02EF776 /* Utils.swift */,
 				D9726F93D6200A97C98E40A4A210E3B4 /* Ble */,
@@ -1887,6 +1902,11 @@
 				EE5258749893F68287749E4283362A8C /* QXBleUtils.swift in Sources */,
 				3FA617EB1EB8804B744AAFF693A1F2C8 /* QXHostBridgePlugin.swift in Sources */,
 				511A1FC13D6F1DC2D5F4581BC10B71B7 /* QXLifecyclePlugin.swift in Sources */,
+				ABCD05AE9DF51DC26AB11223C10B71B7 /* QXSystemPlugin.swift in Sources */,
+				ABCD04AE9DF51DC26AB11223C10B71B7 /* QXAppStatePlugin.swift in Sources */,
+				ABCD03AE9DF51DC26AB11223C10B71B7 /* QXPermissionPlugin.swift in Sources */,
+				ABCD02AE9DF51DC26AB11223C10B71B7 /* QXBluetoothStatePlugin.swift in Sources */,
+				ABCD01AE9DF51DC26AB11223C10B71B7 /* QXNetworkPlugin.swift in Sources */,
 				B18FA0006F25876E1A597C832BDF522C /* QXLocationManager.swift in Sources */,
 				6D62CC3F27A8978902E68A2648E41632 /* QXPortraitOrientation.swift in Sources */,
 				632B9819FC263D38659989816995DC02 /* QXScannerViewController.swift in Sources */,

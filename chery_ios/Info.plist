@@ -37,6 +37,8 @@
 		<key>PreciseLocationForCharging</key>
 		<string>需要精确位置才能为您匹配最近的充电桩</string>
 	</dict>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>将你选择保存的图片添加到相册</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>需要访问相册以选择图片（如设置头像）</string>
 	<key>NSCameraUsageDescription</key>
