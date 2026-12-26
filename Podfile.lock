@@ -1,6 +1,6 @@
 PODS:
   - MJExtension (3.4.2)
-  - QXWebView (0.2.0)
+  - QXWebView (0.2.1)
   - SDWebImage (5.21.5):
     - SDWebImage/Core (= 5.21.5)
   - SDWebImage/Core (5.21.5)
@@ -27,7 +27,7 @@ EXTERNAL SOURCES:
 
 SPEC CHECKSUMS:
   MJExtension: e97d164cb411aa9795cf576093a1fa208b4a8dd8
-  QXWebView: 47d65d72c9efa24e2aa5d100539a64cf92453230
+  QXWebView: 8ee68b61c7a6aaa48cf9834379778319a67e48a9
   SDWebImage: e9c98383c7572d713c1a0d7dd2783b10599b9838
   SnapKit: d612e99e678a2d3b95bf60b0705ed0a35c03484a
   TheRouter: 1c7801e4f3df9a2598088d7c3cf4d2f6d3779c51
