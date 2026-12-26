@@ -56,6 +56,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// KVO, loading URL
 @property(nonatomic, strong, readonly)NSURL                       *URL;
 
+/// 页面已关闭，网页只保留片刻让 H5 处理 pageDestroy。设为 YES 后，网页弹窗都直接按取消返回。
+@property(nonatomic, assign)BOOL                                  pageClosed;
+
 /// default
 + (WKWebViewConfiguration *)defaultConfiguration;
 

@@ -92,6 +92,7 @@ public class QXLifecyclePlugin: JDBridgeBasePlugin {
     }
 
     private func resolveWebView(callback: JDBridgeCallBack) -> JDWebViewContainer? {
+        if let webView = callback.closedContainer { return webView }
         if let viewController = callback.webViewController as? QXWebViewController {
             return viewController.webView
         }

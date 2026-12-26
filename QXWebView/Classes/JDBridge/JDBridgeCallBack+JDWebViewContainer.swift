@@ -11,6 +11,17 @@ import UIKit
 /// JDBridgeCallBack扩展，提供获取JDWebViewContainer的便捷方法
 extension JDBridgeCallBack {
 
+    /// 调用方页面已关闭、网页还在处理 pageDestroy 时，返回它自己的容器；其他情况为 nil。
+    var closedContainer: JDWebViewContainer? {
+        guard let container = message.webView?.superview as? JDWebViewContainer, container.pageClosed else { return nil }
+        return container
+    }
+
+    /// 已关闭的页面没有控制器，不能把调用转给露出来的上一页。
+    @objc public override func findWebViewController() -> QXWebViewController? {
+        return closedContainer == nil ? super.findWebViewController() : nil
+    }
+
     /// 直接通过JDBridgeCallBack调用JS插件方法
     /// - Parameters:
     ///   - pluginName: 插件名称

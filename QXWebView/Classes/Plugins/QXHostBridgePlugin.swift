@@ -10,8 +10,14 @@ import Foundation
 
 @objc(QXHostBridgePlugin)
 public class QXHostBridgePlugin: JDBridgeBasePlugin {
+
+    /// 页面关闭时留下的宿主代理，供 H5 在 pageDestroy 里调用。此时已没有控制器，只能走不带控制器的方法。
+    weak var closedPageDelegate: QXWebViewHostDelegate?
     
     private func hostContext(for callback: JDBridgeCallBack) -> (delegate: QXWebViewHostDelegate, viewController: QXWebViewController?)? {
+        if callback.closedContainer != nil {
+            return closedPageDelegate.map { ($0, nil) }
+        }
         if let viewController = callback.webViewController as? QXWebViewController,
            let delegate = viewController.hostDelegate {
             return (delegate, viewController)

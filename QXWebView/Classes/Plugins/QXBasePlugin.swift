@@ -18,6 +18,11 @@ public class QXBasePlugin: JDBridgeBasePlugin {
     /// 执行JS调用
     @objc public override func excute(_ action: String, params: [AnyHashable : Any], callback: JDBridgeCallBack) -> Bool {
         print("QXBasePlugin-excute-action:\(action)")
+        // 页面已关闭，再关一次会把露出来的上一页关掉。与 Android 一致，直接返回成功。
+        if callback.closedContainer != nil, ["goBack", "closeWithResult", "closeWebView"].contains(action) {
+            callback.onSuccess(["success": true])
+            return true
+        }
         switch action {
         case "scanQRCode":
             handleScanQRCode(params: params, callback: callback)

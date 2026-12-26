@@ -34,6 +34,9 @@ public class QXWebViewController: UIViewController {
     private let appStatePlugin = QXAppStatePlugin()
     private let systemPlugin = QXSystemPlugin()
     private let containerPlugin = QXContainerPlugin()
+    private let hostBridgePlugin = QXHostBridgePlugin()
+    /// 关页后留给 H5 处理 pageDestroy 的时间，与 Android 一致
+    private static let webViewReleaseDelay: TimeInterval = 1
 
     private func resetPageCapabilities() {
         navigationClick += 1
@@ -190,7 +193,6 @@ public class QXWebViewController: UIViewController {
         setupNotificationObservers()
         let basePlugin = QXBasePlugin()
         let blePlugin = QXBlePlugin()
-        let hostBridgePlugin = QXHostBridgePlugin()
         let lifecyclePlugin = QXLifecyclePlugin()
         webView.registerPlugin(withName: "QXBasePlugin", plugin: basePlugin)
         webView.registerPlugin(withName: "QXBlePlugin", plugin: blePlugin)
@@ -821,11 +823,24 @@ public class QXWebViewController: UIViewController {
 
     deinit {
         initialLoadingWorkItem?.cancel()
+        hostBridgePlugin.closedPageDelegate = hostDelegate
+        webView?.pageClosed = true
         QXLifecyclePlugin.dispatchPageLifecycle(webView: webView, type: "pageDestroy", nativeType: "deinit")
+        // 随外层导航控制器一起关闭、或多层一次退回时，viewDidDisappear 判断不出本页已关闭，在这里兜底。已回传过的不会重复。
+        if let pageId = hostPageId {
+            QXPageResultCenter.shared.cancel(pageId)
+        }
         resetPageCapabilities()
         QXLifecyclePlugin.clear(webView: webView)
         // 移除通知监听
         NotificationCenter.default.removeObserver(self)
+        // 网页随页面一起释放的话，H5 来不及处理 pageDestroy，里面的桥调用也无法完成。
+        if let webView = webView {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.webViewReleaseDelay) {
+                // 保留期间 H5 可能又订阅过。
+                QXLifecyclePlugin.clear(webView: webView)
+            }
+        }
         print("QRWebViewController已释放")
     }
 }

@@ -97,11 +97,36 @@ typedef void(^WebKitAlertBlock)(void);
     _realWebView.scrollView.delegate = nil;
     [_realWebView.configuration.userContentController removeAllUserScripts];
     
+    [self cancelJavaScriptPanels];
+
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+- (void)cancelJavaScriptPanels{
     if (_alertBlock) _alertBlock();
     if (_confirmBlock) _confirmBlock();
     if (_textInputBlock) _textInputBlock();
+}
 
-    [[NSNotificationCenter defaultCenter] removeObserver:self];
+/// 页面正在关闭或已关闭。此时弹窗会留在露出来的上一页上面，挡住它的操作。
+- (BOOL)isPageClosing{
+    if (self.pageClosed) return YES;
+    for (UIViewController *vc = [self webviewController]; vc; vc = vc.parentViewController) {
+        if (vc.isBeingDismissed) return YES;
+        // 返回动画期间页面已移出导航栈，但还挂在导航控制器下。
+        UIViewController *parent = vc.parentViewController;
+        if ([parent isKindOfClass:[UINavigationController class]]
+            && ![((UINavigationController *)parent).viewControllers containsObject:vc]) return YES;
+    }
+    return NO;
+}
+
+- (void)setPageClosed:(BOOL)pageClosed{
+    _pageClosed = pageClosed;
+    if (!pageClosed) return;
+    // 没人能再点的弹窗会让网页一直等待，收不到 pageDestroy；已经弹出的也要收起，不能留在上一页上面。
+    [self cancelJavaScriptPanels];
+    if (self.alertCtrl.presentingViewController) [self.alertCtrl dismissViewControllerAnimated:NO completion:nil];
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -380,6 +405,10 @@ typedef void(^WebKitAlertBlock)(void);
 #pragma mark --- UIDelegate
 
 - (void)webView:(WKWebView *)webView runJavaScriptAlertPanelWithMessage:(NSString *)message initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(void))completionHandler{
+    if ([self isPageClosing]) {
+        completionHandler();
+        return;
+    }
     __block BOOL hasFinished = NO;//有可能崩溃！！！！！！
     if (self.alertBlock) {
         self.alertBlock();
@@ -421,6 +450,10 @@ typedef void(^WebKitAlertBlock)(void);
 }
 
 - (void)webView:(WKWebView *)webView runJavaScriptConfirmPanelWithMessage:(NSString *)message initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(BOOL result))completionHandler{
+    if ([self isPageClosing]) {
+        completionHandler(NO);
+        return;
+    }
     if (self.confirmBlock) {
         self.confirmBlock();
     }
@@ -471,6 +504,10 @@ typedef void(^WebKitAlertBlock)(void);
 }
 
 - (void)webView:(WKWebView *)webView runJavaScriptTextInputPanelWithPrompt:(NSString *)prompt defaultText:(nullable NSString *)defaultText initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(NSString * _Nullable result))completionHandler{
+    if ([self isPageClosing]) {
+        completionHandler(nil);
+        return;
+    }
     if (self.textInputBlock) {
         self.textInputBlock();
     }
