@@ -95,8 +95,8 @@ public class QXBasePlugin: JDBridgeBasePlugin {
     /// 旧版 SDK 没有 getSDKInfo,调用会失败,H5 据此视为 apiLevel 0。
     // 2 = 网络状态、权限管理、应用前后台、系统交互和独立蓝牙开关监听。
     // 3 = 屏幕亮度、震动、联系人选择、图片分享和容器能力。
-    // 4 = 可配置原生导航栏与当前历史项替换。
-    static let apiLevel = 4
+    // 4 = 可配置原生导航栏与当前历史项替换。5 = 容器信息和右侧按钮。
+    static let apiLevel = 5
 
     /// 各插件支持的 action(与各插件 excute 的 case 保持同步)
     static let supportedActions: [String: [String]] = [
@@ -108,7 +108,7 @@ public class QXBasePlugin: JDBridgeBasePlugin {
             "setScreenBrightness", "vibrate", "shareImage", "chooseContact",
         ],
         "QXContainerPlugin": [
-            "setNavigationBar", "replaceWebView", "canGoBack", "setStatusBarStyle", "hideKeyboard", "subscribeKeyboardHeight", "unsubscribeKeyboardHeight",
+            "getContainerInfo", "setNavigationBar", "replaceWebView", "canGoBack", "setStatusBarStyle", "hideKeyboard", "subscribeKeyboardHeight", "unsubscribeKeyboardHeight",
         ],
         "QXBluetoothStatePlugin": ["subscribeBluetoothAdapterState", "unsubscribeBluetoothAdapterState"],
         "QXBasePlugin": [
@@ -194,9 +194,9 @@ public class QXBasePlugin: JDBridgeBasePlugin {
 
     private func handleNotifyFirstRender(callback: JDBridgeCallBack) {
         if let viewController = callback.webViewController as? QXWebViewController {
-            viewController.hideInitialLoading()
+            viewController.firstRendered()
         } else if let viewController = callback.findWebViewController() {
-            viewController.hideInitialLoading()
+            viewController.firstRendered()
         }
         callback.onSuccess(["success": true])
     }
@@ -522,6 +522,13 @@ public class QXBasePlugin: JDBridgeBasePlugin {
         }
 
         let finalUrl = Self.appendQueryParams(to: rawUrl, params: params["query"] as? [String: Any])
+        if let raw = params["showReloadButton"] {
+            guard let flag = raw as? NSNumber, CFGetTypeID(flag) == CFBooleanGetTypeID() else {
+                callback.onFail(QXBridgeError.invalidParams("showReloadButton 必须为布尔值"))
+                return
+            }
+        }
+        let showReloadButton = params["showReloadButton"] as? Bool ?? true
         var navigation: QXNavigationOptions?
         if let raw = params["navigationBar"] {
             guard let fields = raw as? [AnyHashable: Any], let parsed = QXNavigationOptions(fields) else {
@@ -545,6 +552,8 @@ public class QXBasePlugin: JDBridgeBasePlugin {
                 return
             }
             let webVC = QXWebViewController(url: finalUrl)
+            webVC.isRootPage = false
+            webVC.showReloadButton = showReloadButton
             if let navHidden = navHidden { webVC.isNavigationBarHidden = navHidden }
             if let immersive = immersive { webVC.isImmersiveStatusBar = immersive }
             if let navigation { webVC.configureNavigation(navigation) }

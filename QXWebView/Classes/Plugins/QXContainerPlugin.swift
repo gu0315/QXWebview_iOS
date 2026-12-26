@@ -75,6 +75,7 @@ enum QXNavigationIcon {
 
 /// 仅在显式传入 navigationBar 或调用 setNavigationBar 时启用。
 struct QXNavigationOptions {
+    var rightButtons: [QXRightButton] = []
     var visible = true
     var title = ""
     var titleColor = "#191919"
@@ -96,6 +97,13 @@ struct QXNavigationOptions {
         guard !fields.isEmpty else { return nil }
         for (key, raw) in fields {
             guard let field = key as? String else { return nil }
+            if field == "rightButtons" {
+                guard let list = raw as? [[String: Any]], list.count <= 2 else { return nil }
+                let actions = list.compactMap(QXRightButton.init)
+                guard actions.count == list.count, Set(actions.map { $0.id }).count == list.count else { return nil }
+                rightButtons = actions
+                continue
+            }
             if field == "visible" || field == "backVisible" {
                 guard let flag = raw as? NSNumber, CFGetTypeID(flag) == CFBooleanGetTypeID() else { return nil }
                 if field == "visible" { visible = flag.boolValue } else { backVisible = flag.boolValue }
@@ -233,6 +241,9 @@ final class QXContainerPlugin: JDBridgeBasePlugin {
             }
             controller.configureNavigation(options)
             callback.onSuccess(["success": true])
+        case "getContainerInfo":
+            if let controller { callback.onSuccess(controller.containerInfo()) }
+            else { callback.onFail(QXBridgeError.make(.unsupported, message: "容器不可用")) }
         case "canGoBack":
             callback.onSuccess(["canGoBack": controller?.webView?.canGoBack() ?? false])
         case "hideKeyboard":
@@ -317,4 +328,45 @@ final class QXContainerPlugin: JDBridgeBasePlugin {
     }
 
     deinit { stopKeyboard() }
+}
+
+struct QXRightButton {
+    let id: String
+    let icon: String
+    let style: QXNavigationOptions
+    var enabled = true
+    var loading = false
+    var badge = ""
+
+    init?(_ raw: [String: Any]) {
+        guard let id = raw["id"] as? String, (1...32).contains(id.utf16.count),
+              id.range(of: "[^A-Za-z0-9_-]", options: .regularExpression) == nil else { return nil }
+        self.id = id
+        icon = raw["icon"] as? String ?? ""
+        var fields: [AnyHashable: Any] = ["backVisible": false]
+        for (key, value) in raw {
+            switch key {
+            case "id": break
+            case "text": fields["backText"] = value
+            case "color": fields["backColor"] = value
+            case "textSize": fields["backTextSize"] = value
+            case "iconSize": fields["backIconSize"] = value
+            case "visible": fields["visible"] = value
+            case "enabled", "loading":
+                guard let flag = value as? NSNumber, CFGetTypeID(flag) == CFBooleanGetTypeID() else { return nil }
+                if key == "enabled" { enabled = flag.boolValue } else { loading = flag.boolValue }
+            case "badge":
+                guard let str = value as? String, str.range(of: #"^(dot|[0-9]{1,2}[+]?)\z"#,
+                      options: .regularExpression) != nil else { return nil }
+                badge = str
+            case "icon":
+                guard !icon.isEmpty, !["arrow", "close", "none"].contains(icon) else { return nil }
+                if !["help", "more", "refresh"].contains(icon) { fields["backIcon"] = value }
+            default: return nil
+            }
+        }
+        guard let style = QXNavigationOptions(fields),
+              !icon.isEmpty || !style.backText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        self.style = style
+    }
 }

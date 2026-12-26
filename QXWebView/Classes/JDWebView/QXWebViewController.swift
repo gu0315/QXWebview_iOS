@@ -73,6 +73,7 @@ public class QXWebViewController: UIViewController {
         navigationItem.hidesBackButton = !options.backVisible
         if isViewLoaded { updateNavigationStatus() }
         updateBackSwipe()
+        configureRightButtons(options.rightButtons)
         guard options.backVisible else {
             navigationItem.leftBarButtonItem = nil
             return
@@ -125,9 +126,26 @@ public class QXWebViewController: UIViewController {
 
     /// 由 openWebViewForResult 打开时分配的回传 id（用于 closeWithResult / 取消兜底）
     var hostPageId: String?
+    var isRootPage = true
+    var showReloadButton = true
+
+    func containerInfo() -> [String: Any] {
+        let bar = navigationController?.navigationBar
+        let visible = !isNavigationBarHidden && bar != nil
+        let status = view.window?.windowScene?.statusBarManager?.statusBarFrame.height ?? 0
+        return ["navigationBarVisible": visible,
+                "navigationBarHeight": visible ? Int((bar?.bounds.height ?? 0).rounded()) : 0,
+                "statusBarHeight": Int(status.rounded()), "immersive": isImmersiveStatusBar,
+                "canGoBack": webView?.canGoBack() ?? false, "isRootPage": isRootPage]
+    }
 
     private var previewFileURL: URL!
     private var initialLoadingView: UIView?
+    private var loadEpoch = 0
+    private var loadNavigation: WKNavigation?
+    private var documentURL: URL?
+    private var loadNotice: UIView?
+    private var didCommitPage = false
     private var initialLoadingWorkItem: DispatchWorkItem?
     /// 离开页面时记下窗口根控制器,页面移出后用它恢复宿主方向。
     private weak var orientationRoot: UIViewController?
@@ -294,16 +312,37 @@ public class QXWebViewController: UIViewController {
     }
 
     /// 设置WebView
-    private func setupWebView() {
+    // 只保存一个从未加载过页面的空容器，使用后即移交，不回收使用过的 WebView。
+    private static var prepared: JDWebViewContainer?
+
+    @objc public static func warmUp() {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { QXWebViewController.warmUp() }
+            return
+        }
+        guard prepared == nil else { return }
+        let blank = makeWebView()
+        prepared = blank
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak blank] in
+            if prepared === blank { prepared = nil }
+        }
+    }
+
+    private static func makeWebView() -> JDWebViewContainer {
         let configuration = JDWebViewContainer.defaultConfiguration()
         // 优化WebView配置
         configuration.allowsInlineMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = []
         configuration.suppressesIncrementalRendering = false
-        webView = JDWebViewContainer(
+        return JDWebViewContainer(
             frame: .init(x: 0, y: 0, width: ScreenConst.screenWidth, height: ScreenConst.screenHeight),
             configuration: configuration
         )
+    }
+
+    private func setupWebView() {
+        webView = Self.prepared ?? Self.makeWebView()
+        Self.prepared = nil
         if #available(iOS 16.4, *) {
             webView.realWebView.isInspectable = QXWebViewController.webInspectable
         }
@@ -378,6 +417,8 @@ public class QXWebViewController: UIViewController {
 
     public func showInitialLoading() {
         initialLoadingWorkItem?.cancel()
+        initialLoadingView?.layer.removeAllAnimations()
+        initialLoadingView?.alpha = 1
         initialLoadingView?.isHidden = false
         if let initialLoadingView {
             view.bringSubviewToFront(initialLoadingView)
@@ -392,9 +433,11 @@ public class QXWebViewController: UIViewController {
     public func hideInitialLoading() {
         initialLoadingWorkItem?.cancel()
         initialLoadingWorkItem = nil
-        UIView.animate(withDuration: 0.18) {
+        guard initialLoadingView?.isHidden == false, initialLoadingView?.alpha != 0 else { return }
+        UIView.animate(withDuration: 0.12) {
             self.initialLoadingView?.alpha = 0
-        } completion: { _ in
+        } completion: { finished in
+            guard finished, self.initialLoadingWorkItem == nil else { return }
             self.initialLoadingView?.isHidden = true
             self.initialLoadingView?.alpha = 1
         }
@@ -795,24 +838,66 @@ extension QXWebViewController: WebViewDelegate {
     @objc(webView:didCommitNavigation:)
     public func webView(_ webView: JDWebViewContainer, didCommit navigation: WKNavigation!) {
         resetPageCapabilities()
+        guard navigation === loadNavigation, loadNotice == nil else { return }
+        didCommitPage = true
+        documentURL = webView.realWebView.url ?? documentURL
+        probeDocument(epoch: loadEpoch, remaining: 3)
     }
 
     // 网页开始加载时调用
     public func webView(_ webView: JDWebViewContainer, didStartProvisionalNavigation navigation: WKNavigation!) {
+        clearLoadNotice()
+        loadNavigation = navigation
+        didCommitPage = false
         showInitialLoading()
-        print("网页开始加载")
+        guard showReloadButton else { return }
+        let epoch = loadEpoch
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+            guard let self, self.didCommitPage else { return }
+            self.probeDocument(epoch: epoch, remaining: 1, late: true)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+            guard let self, self.loadEpoch == epoch else { return }
+            self.offerReopen("页面加载较慢")
+        }
     }
 
     // 网页加载完成时调用
     public func webView(_ webView: JDWebViewContainer, didFinish navigation: WKNavigation!) {
-        hideInitialLoading()
-        print("网页加载完成")
+        if navigation === loadNavigation { hideInitialLoading() }
     }
 
     // 网页加载失败时调用
     public func webView(_ webView: JDWebViewContainer, didFail navigation: WKNavigation!, withError error: Error) {
+        guard navigation === loadNavigation else { return }
         hideInitialLoading()
-        print("网页加载失败: \(error.localizedDescription)")
+        let failure = error as NSError
+        if failure.code == NSURLErrorCancelled || (failure.domain == "WebKitErrorDomain" && failure.code == 102) {
+            clearLoadNotice()
+            return
+        }
+        offerReopen("页面加载失败")
+    }
+
+    @objc(webView:didFailProvisionalNavigation:withError:)
+    public func webView(_ webView: JDWebViewContainer, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        self.webView(webView, didFail: navigation, withError: error)
+    }
+
+    @objc(webView:decidePolicyForNavigationResponse:decisionHandler:)
+    public func webView(_ webView: JDWebViewContainer, decidePolicyFor response: WKNavigationResponse,
+                        decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        if response.isForMainFrame, let http = response.response as? HTTPURLResponse {
+            documentURL = http.url
+            if http.statusCode >= 400 { offerReopen("页面加载失败") }
+        }
+        decisionHandler(.allow)
+    }
+
+    public func webViewWebContentProcessDidTerminate(_ webView: JDWebViewContainer) {
+        resetPageCapabilities()
+        if retryURL != nil { offerReopen("页面已停止运行") }
+        else if webView.realWebView.url?.isFileURL == true { webView.realWebView.reload() }
     }
 
     // 网页加载进度更新（现在用于优化加载体验）
@@ -836,6 +921,7 @@ extension QXWebViewController: WebViewDelegate {
             decisionHandler(.cancel)
             return
         }
+        if navigationAction.targetFrame?.isMainFrame == true { documentURL = url }
         // 处理外部 scheme
         let scheme = url.scheme?.lowercased() ?? ""
         let allowedSchemes: Set<String> = ["http", "https", "file"]
@@ -888,3 +974,155 @@ private final class QXBackSwipe: NSObject, UIGestureRecognizerDelegate {
 }
 
 extension QXWebViewController: QXPortraitPage {}
+
+private extension QXWebViewController {
+    @objc func rightButtonClicked(_ sender: UIButton) {
+        guard let id = sender.accessibilityIdentifier, sender.isEnabled,
+              navigationItem.rightBarButtonItem?.customView === sender.superview else { return }
+        // id 只允许字母、数字、下划线和短横线。
+        webView?.realWebView.evaluateJavaScript("window.dispatchEvent(new CustomEvent('qxNavigationAction',{detail:{id:'\(id)'}}))")
+    }
+
+    func configureRightButtons(_ buttons: [QXRightButton]) {
+        let visible = buttons.filter { $0.style.visible }
+        guard !visible.isEmpty else {
+            navigationItem.rightBarButtonItems = nil
+            return
+        }
+        let group = UIStackView()
+        for action in visible {
+            let width: CGFloat = visible.count == 1 && !action.style.backText.isEmpty && !action.loading ? 80 : 48
+            let style = action.style
+            let button = UIButton(type: .system)
+            button.widthAnchor.constraint(equalToConstant: width).isActive = true
+            button.heightAnchor.constraint(equalToConstant: 44).isActive = true
+            button.tintColor = QXNavigationOptions.color(style.backColor)
+            button.accessibilityLabel = style.backText.isEmpty ? action.id : style.backText
+            button.titleLabel?.font = .systemFont(ofSize: style.backTextSize)
+            button.titleLabel?.lineBreakMode = .byTruncatingTail
+            button.isEnabled = action.enabled && !action.loading
+            if action.loading {
+                let spinner = UIActivityIndicatorView(style: .medium)
+                spinner.color = button.tintColor
+                spinner.center = CGPoint(x: width / 2, y: 22)
+                button.addSubview(spinner)
+                spinner.startAnimating()
+            } else {
+                button.setTitle(style.backText, for: .normal)
+                if !action.icon.isEmpty {
+                    let name = ["help": "questionmark.circle", "refresh": "arrow.clockwise"][action.icon] ?? "ellipsis"
+                    let symbol = UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: style.backIconSize * 0.85))
+                    button.setImage(style.image == nil ? symbol : style.buttonImage(), for: .normal)
+                    if let url = style.pendingIcon {
+                        QXNavigationIcon.load(url) { [weak button] image in
+                            guard let image, let button else { return }
+                            var updated = style
+                            updated.image = image
+                            button.setImage(updated.buttonImage(), for: .normal)
+                        }
+                    }
+                }
+                if !action.badge.isEmpty {
+                    let dot = action.badge == "dot"
+                    let size: CGFloat = dot ? 7 : 15
+                    let badge = UILabel()
+                    badge.text = dot ? nil : action.badge
+                    badge.font = .systemFont(ofSize: 10)
+                    badge.textAlignment = .center
+                    badge.backgroundColor = .systemRed
+                    badge.textColor = .white
+                    badge.layer.cornerRadius = size / 2
+                    badge.clipsToBounds = true
+                    let w = max(size, badge.intrinsicContentSize.width + 4)
+                    badge.frame = CGRect(x: width - w, y: 0, width: w, height: size)
+                    button.addSubview(badge)
+                }
+            }
+            button.accessibilityIdentifier = action.id
+            button.addTarget(self, action: #selector(rightButtonClicked(_:)), for: .touchUpInside)
+            group.addArrangedSubview(button)
+        }
+        let item = UIBarButtonItem(customView: group)
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) { item.hidesSharedBackground = true }
+        #endif
+        navigationItem.rightBarButtonItem = item
+    }
+}
+
+
+extension QXWebViewController {
+    private var retryURL: URL? {
+        guard let url = documentURL, ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+              url.host != nil, url.user == nil, url.password == nil else { return nil }
+        return url
+    }
+
+    private func clearLoadNotice() {
+        loadEpoch += 1
+        loadNotice?.removeFromSuperview()
+        loadNotice = nil
+    }
+
+    func firstRendered() {
+        clearLoadNotice()
+        hideInitialLoading()
+    }
+
+    // 探测仅返回布尔值，不收集页面内容。回调必须属于当前文档。
+    private func probeDocument(epoch: Int, remaining: Int, late: Bool = false) {
+        guard epoch == loadEpoch, retryURL != nil else { return }
+        let check = "(function(){var b=document.body;if(!b)return false;if(b.innerText.trim())return true;var a=b.querySelectorAll('img,svg,canvas,video,iframe,input,textarea,button,[role=img]');for(var i=0;i<Math.min(40,a.length);i++){if(a[i].getClientRects().length)return true}return false})()"
+        webView.realWebView.evaluateJavaScript(check) { [weak self] value, _ in
+            guard let self, epoch == self.loadEpoch else { return }
+            if (value as? Bool) == true {
+                self.firstRendered()
+            } else if remaining > 0 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + (late ? 2.0 : 0.2)) { [weak self] in
+                    self?.probeDocument(epoch: epoch, remaining: remaining - 1, late: late)
+                }
+            } else if late {
+                self.offerReopen("页面暂无内容")
+            }
+        }
+    }
+
+    private func offerReopen(_ message: String) {
+        guard retryURL != nil else { return }
+        clearLoadNotice()
+        hideInitialLoading()
+        guard showReloadButton else { return }
+        let label = UILabel()
+        label.text = message
+        label.textColor = UIColor(white: 0.133, alpha: 1)
+        label.font = .systemFont(ofSize: 15)
+        let retry = UIButton(type: .system)
+        retry.setTitle("重新打开", for: .normal)
+        retry.addTarget(self, action: #selector(reopenDocument), for: .touchUpInside)
+        let close = UIButton(type: .system)
+        close.setTitle("关闭提示", for: .normal)
+        close.addTarget(self, action: #selector(dismissLoadNotice), for: .touchUpInside)
+        let row = UIStackView(arrangedSubviews: [label, retry, close])
+        row.spacing = 14
+        row.alignment = .center
+        row.translatesAutoresizingMaskIntoConstraints = false
+        row.tintColor = UIColor(red: 0, green: 122.0 / 255, blue: 1, alpha: 1)
+        view.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.centerXAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerXAnchor),
+            row.widthAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.widthAnchor, constant: -16),
+            row.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -32),
+            row.heightAnchor.constraint(equalToConstant: 52),
+            retry.heightAnchor.constraint(equalToConstant: 44), close.heightAnchor.constraint(equalToConstant: 44)
+        ])
+        loadNotice = row
+    }
+
+    @objc private func dismissLoadNotice() { clearLoadNotice() }
+
+    @objc private func reopenDocument() {
+        guard let url = retryURL else { return }
+        clearLoadNotice()
+        webView.load(URLRequest(url: url))
+    }
+}
