@@ -413,6 +413,9 @@ typedef void(^WebKitAlertBlock)(void);
     }
     
     self.alertCtrl = alertController;
+    if ([self.delegate respondsToSelector:@selector(webViewWillShowJavaScriptPanel:)]) {
+        [self.delegate webViewWillShowJavaScriptPanel:self];
+    }
     
     [[self webviewController] presentViewController:self.alertCtrl animated:YES completion:nil];
 }
@@ -460,6 +463,9 @@ typedef void(^WebKitAlertBlock)(void);
     }
     
     self.alertCtrl = alertController;
+    if ([self.delegate respondsToSelector:@selector(webViewWillShowJavaScriptPanel:)]) {
+        [self.delegate webViewWillShowJavaScriptPanel:self];
+    }
 
     [[self webviewController] presentViewController:self.alertCtrl animated:YES completion:nil];
 }
@@ -506,6 +512,9 @@ typedef void(^WebKitAlertBlock)(void);
     }
     
     self.alertCtrl = alertController;
+    if ([self.delegate respondsToSelector:@selector(webViewWillShowJavaScriptPanel:)]) {
+        [self.delegate webViewWillShowJavaScriptPanel:self];
+    }
     
     [[self webviewController] presentViewController:self.alertCtrl animated:YES completion:nil];
 }

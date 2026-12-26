@@ -36,6 +36,7 @@ public class QXWebViewController: UIViewController {
     private let containerPlugin = QXContainerPlugin()
 
     private func resetPageCapabilities() {
+        navigationClick += 1
         networkPlugin.resetPage()
         bluetoothStatePlugin.resetPage()
         permissionPlugin.resetPage()
@@ -46,10 +47,77 @@ public class QXWebViewController: UIViewController {
     /// 加载的URL
     var urlString: String?
     private var navigationBarStyleOverride: UIBarStyle?
+    private var navigationClick = 0
+    private var navigationTimeout: DispatchWorkItem?
+    private let backSwipe = QXBackSwipe()
+    private weak var backButton: UIButton?
+    private var loadingIcon: String?
+    private var statusBackground: UIView?
+    private var previousBarStyle: UIBarStyle?
+    private var previousBarAppearance: UIUserInterfaceStyle?
+    private(set) var navigationOptions: QXNavigationOptions?
+
+    /// 只修改自己的 navigationItem，避免下一页或宿主继承颜色和按钮。
+    func configureNavigation(_ options: QXNavigationOptions) {
+        navigationOptions = options
+        isNavigationBarHidden = !options.visible
+        let style = UINavigationBarAppearance()
+        style.configureWithOpaqueBackground()
+        style.backgroundColor = QXNavigationOptions.color(options.backgroundColor)
+        style.titleTextAttributes = [.foregroundColor: QXNavigationOptions.color(options.titleColor)]
+        navigationItem.standardAppearance = style
+        navigationItem.scrollEdgeAppearance = style
+        navigationItem.compactAppearance = style
+        if #available(iOS 15.0, *) { navigationItem.compactScrollEdgeAppearance = style }
+        navigationItem.title = options.title
+        navigationItem.hidesBackButton = !options.backVisible
+        if isViewLoaded { updateNavigationStatus() }
+        updateBackSwipe()
+        guard options.backVisible else {
+            navigationItem.leftBarButtonItem = nil
+            return
+        }
+        let back = UIButton(type: .system)
+        back.tintColor = QXNavigationOptions.color(options.backColor)
+        back.setTitleColor(back.tintColor, for: .normal)
+        let space = options.backIcon != "none" && !options.backText.isEmpty ? " " : ""
+        back.setTitle(space + options.backText, for: .normal)
+        back.titleLabel?.font = .systemFont(ofSize: options.backTextSize)
+        back.setImage(options.buttonImage(), for: .normal)
+        backButton = back
+        back.accessibilityLabel = options.backText.isEmpty ? (options.backAction == "close" ? "关闭" : "返回") : options.backText
+        back.titleLabel?.lineBreakMode = .byTruncatingTail
+        back.widthAnchor.constraint(lessThanOrEqualToConstant: 108).isActive = true
+        back.widthAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        back.heightAnchor.constraint(equalToConstant: 44).isActive = true
+        back.addTarget(self, action: #selector(backButtonClicked), for: .touchUpInside)
+        let item = UIBarButtonItem(customView: back)
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) { item.hidesSharedBackground = true }
+        #endif
+        navigationItem.leftBarButtonItem = item
+        loadBackIcon()
+    }
+
+    /// 下载期间先显示默认箭头。完成时只换图标，不影响正在处理的点击。
+    private func loadBackIcon() {
+        guard let url = navigationOptions?.pendingIcon, url != loadingIcon else { return }
+        loadingIcon = url
+        QXNavigationIcon.load(url) { [weak self] icon in
+            guard let self else { return }
+            if self.loadingIcon == url { self.loadingIcon = nil }
+            guard let icon, self.navigationOptions?.pendingIcon == url else { return }
+            self.navigationOptions?.image = icon
+            self.backButton?.setImage(self.navigationOptions?.buttonImage(), for: .normal)
+        }
+    }
     /// H5 临时指定的状态栏文字颜色，只改颜色，不影响布局。
     var statusBarStyleOverride: UIStatusBarStyle? {
         didSet {
-            if oldValue != statusBarStyleOverride { setNeedsStatusBarAppearanceUpdate() }
+            if oldValue != statusBarStyleOverride {
+                setNeedsStatusBarAppearanceUpdate()
+                if isViewLoaded { updateNavigationStatus() }
+            }
         }
     }
 
@@ -139,12 +207,16 @@ public class QXWebViewController: UIViewController {
     public override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         systemPlugin.setVisible(true)
+        updateNavigationStatus()
+        updateBackSwipe()
         QXPortraitOrientation.refresh(view.window?.rootViewController, enteringPortrait: true)
         QXLifecyclePlugin.dispatchPageLifecycle(webView: webView, type: "pageShow", nativeType: "viewDidAppear")
     }
 
     public override func viewWillDisappear(_ animated: Bool) {
+        navigationClick += 1
         systemPlugin.setVisible(false)
+        restoreNavigationStatus()
         QXLifecyclePlugin.dispatchPageLifecycle(webView: webView, type: "pageWillHide", nativeType: "viewWillDisappear")
         orientationRoot = view.window?.rootViewController
         super.viewWillDisappear(animated)
@@ -152,6 +224,7 @@ public class QXWebViewController: UIViewController {
 
     public override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
+        backSwipe.restore()
         QXLifecyclePlugin.dispatchPageLifecycle(webView: webView, type: "pageHide", nativeType: "viewDidDisappear")
         QXPortraitOrientation.refresh(orientationRoot, enteringPortrait: false)
         orientationRoot = nil
@@ -163,6 +236,7 @@ public class QXWebViewController: UIViewController {
 
     public override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        layoutStatusBackground()
         updateWebViewFrame()
     }
 
@@ -177,6 +251,7 @@ public class QXWebViewController: UIViewController {
 
     public override var preferredStatusBarStyle: UIStatusBarStyle {
         if let style = statusBarStyleOverride { return style }
+        if let options = navigationOptions, options.visible { return options.resolvedStatusStyle }
         if isImmersiveStatusBar {
             return .lightContent
         } else {
@@ -364,7 +439,9 @@ public class QXWebViewController: UIViewController {
     private func updateUIForLayoutChanges() {
         DispatchQueue.main.async {
             // 更新导航栏显示状态
-            self.navigationController?.setNavigationBarHidden(self.isNavigationBarHidden, animated: true)
+            if self.isInTopPage {
+                self.navigationController?.setNavigationBarHidden(self.isNavigationBarHidden, animated: true)
+            }
             // 更新WebView布局
             self.updateWebViewFrame()
         }
@@ -414,8 +491,79 @@ public class QXWebViewController: UIViewController {
         }
     }
 
+    // 被其他页面盖住时不改导航栏。嵌在宿主容器里的页面，以容器是否在最上层为准。
+    private var isInTopPage: Bool {
+        guard let top = navigationController?.topViewController else { return false }
+        var page: UIViewController? = self
+        while let current = page {
+            if current === top { return true }
+            page = current.parent
+        }
+        return false
+    }
+
+    // 自定义左侧按钮会让系统停用侧滑返回。普通返回和关闭恢复侧滑，custom 需要 H5 确认，保持停用。
+    private func updateBackSwipe() {
+        guard let options = navigationOptions, options.visible, options.backVisible, options.backAction != "custom",
+              let nav = navigationController, nav.topViewController === self, viewIfLoaded?.window != nil else {
+            backSwipe.restore()
+            return
+        }
+        backSwipe.enable(on: nav)
+    }
+
+    // 导航控制器可能被宿主和多个 WebView 复用。仅当前页可覆盖顶部安全区。
+    private func layoutStatusBackground() {
+        guard let background = statusBackground, let container = background.superview else { return }
+        container.bringSubviewToFront(background)
+        background.frame = CGRect(x: 0, y: 0, width: container.bounds.width, height: container.safeAreaInsets.top)
+    }
+
+    private func restoreNavigationStatus() {
+        statusBackground?.removeFromSuperview()
+        statusBackground = nil
+        if let previous = previousBarStyle {
+            navigationController?.navigationBar.barStyle = previous
+            previousBarStyle = nil
+            navigationController?.navigationBar.overrideUserInterfaceStyle = previousBarAppearance ?? .unspecified
+            previousBarAppearance = nil
+            navigationController?.setNeedsStatusBarAppearanceUpdate()
+        }
+    }
+
+    private func updateNavigationStatus() {
+        guard let options = navigationOptions, let nav = navigationController,
+              nav.topViewController === self else { return }
+        guard options.visible else {
+            restoreNavigationStatus()
+            setNeedsStatusBarAppearanceUpdate()
+            return
+        }
+        if previousBarStyle == nil {
+            previousBarStyle = nav.navigationBar.barStyle
+            previousBarAppearance = nav.navigationBar.overrideUserInterfaceStyle
+        }
+        let background = statusBackground ?? UIView()
+        background.isUserInteractionEnabled = false
+        // 导航栏重新显示时系统会把它移到最前，用 zPosition 保证状态栏背景仍在上面。
+        background.layer.zPosition = 1
+        background.backgroundColor = QXNavigationOptions.color(options.resolvedStatusColor)
+        nav.view.addSubview(background)
+        statusBackground = background
+        layoutStatusBackground()
+        let lightText = preferredStatusBarStyle == .lightContent
+        nav.navigationBar.barStyle = lightText ? .black : .default
+        nav.navigationBar.overrideUserInterfaceStyle = lightText ? .dark : .light
+        nav.setNeedsStatusBarAppearanceUpdate()
+        setNeedsStatusBarAppearanceUpdate()
+    }
+
     /// 更新状态栏样式
     private func updateStatusBarStyle() {
+        if navigationOptions?.visible == true {
+            updateNavigationStatus()
+            return
+        }
         let resolvedStyle = navigationBarStyleOverride ?? (isImmersiveStatusBar ? .black : .default)
         navigationController?.navigationBar.barStyle = resolvedStyle
         setNeedsStatusBarAppearanceUpdate()
@@ -501,8 +649,31 @@ public class QXWebViewController: UIViewController {
     // MARK: - 事件处理
     /// 返回按钮点击事件
     @objc private func backButtonClicked() {
-        if webView.canGoBack() {
+        guard navigationOptions?.backAction == "custom" else {
+            navigateBack(close: navigationOptions?.backAction == "close")
+            return
+        }
+        navigationTimeout?.cancel()
+        navigationClick += 1
+        let id = navigationClick
+        let finish: (Bool) -> Void = { [weak self] proceed in
+            guard let self, self.navigationClick == id, self.navigationController?.topViewController === self else { return }
+            self.navigationClick += 1
+            if proceed { self.navigateBack(close: false) }
+        }
+        let timeout = DispatchWorkItem { finish(true) }
+        navigationTimeout = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: timeout)
+        webView.realWebView.evaluateJavaScript("window.dispatchEvent(new CustomEvent('qxNavigationBack',{cancelable:true}))") {
+            value, _ in finish(value as? Bool != false)
+        }
+    }
+
+    private func navigateBack(close: Bool) {
+        if !close, webView.canGoBack() {
             webView.goBack()
+        } else if navigationController?.viewControllers.first === self, presentingViewController != nil {
+            dismiss(animated: true)
         } else {
             navigationController?.popViewController(animated: true)
         }
@@ -561,7 +732,7 @@ public class QXWebViewController: UIViewController {
         }
 
         // 处理导航栏隐藏参数
-        if let navHiddenParam = components.queryItems?.first(where: { $0.name == "navHidden" })?.value {
+        if navigationOptions == nil, let navHiddenParam = components.queryItems?.first(where: { $0.name == "navHidden" })?.value {
             isNavigationBarHidden = (navHiddenParam.lowercased() == "true")
         }
 
@@ -613,6 +784,12 @@ public class QXWebViewController: UIViewController {
 
 // MARK: - WebViewDelegate实现
 extension QXWebViewController: WebViewDelegate {
+
+    // 网页弹出 alert、confirm、prompt 说明仍在处理本次点击，改为等用户操作完再决定是否返回。
+    public func webViewWillShowJavaScriptPanel(_ webView: JDWebViewContainer) {
+        navigationTimeout?.cancel()
+        navigationTimeout = nil
+    }
 
     // 导航取消或失败时原文档仍有效，等 WebKit 确认文档替换后再清理。
     @objc(webView:didCommitNavigation:)
@@ -680,6 +857,33 @@ extension QXWebViewController: QLPreviewControllerDataSource, QLPreviewControlle
 
     public func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
         return self.previewFileURL as QLPreviewItem
+    }
+}
+
+/// 临时接管系统的侧滑返回手势，离开页面时还原。宿主自己接管过手势时不改动。
+private final class QXBackSwipe: NSObject, UIGestureRecognizerDelegate {
+    private weak var navigation: UINavigationController?
+    private weak var original: UIGestureRecognizerDelegate?
+
+    func enable(on nav: UINavigationController) {
+        guard navigation == nil, let gesture = nav.interactivePopGestureRecognizer, let current = gesture.delegate,
+              Bundle(for: type(of: current as AnyObject)) == Bundle(for: UINavigationController.self) else { return }
+        navigation = nav
+        original = current
+        gesture.delegate = self
+    }
+
+    func restore() {
+        if let gesture = navigation?.interactivePopGestureRecognizer, gesture.delegate === self {
+            gesture.delegate = original
+        }
+        navigation = nil
+        original = nil
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let nav = navigation else { return false }
+        return nav.viewControllers.count > 1 && nav.transitionCoordinator == nil
     }
 }
 

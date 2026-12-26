@@ -95,7 +95,8 @@ public class QXBasePlugin: JDBridgeBasePlugin {
     /// 旧版 SDK 没有 getSDKInfo,调用会失败,H5 据此视为 apiLevel 0。
     // 2 = 网络状态、权限管理、应用前后台、系统交互和独立蓝牙开关监听。
     // 3 = 屏幕亮度、震动、联系人选择、图片分享和容器能力。
-    static let apiLevel = 3
+    // 4 = 可配置原生导航栏与当前历史项替换。
+    static let apiLevel = 4
 
     /// 各插件支持的 action(与各插件 excute 的 case 保持同步)
     static let supportedActions: [String: [String]] = [
@@ -107,7 +108,7 @@ public class QXBasePlugin: JDBridgeBasePlugin {
             "setScreenBrightness", "vibrate", "shareImage", "chooseContact",
         ],
         "QXContainerPlugin": [
-            "canGoBack", "setStatusBarStyle", "hideKeyboard", "subscribeKeyboardHeight", "unsubscribeKeyboardHeight",
+            "setNavigationBar", "replaceWebView", "canGoBack", "setStatusBarStyle", "hideKeyboard", "subscribeKeyboardHeight", "unsubscribeKeyboardHeight",
         ],
         "QXBluetoothStatePlugin": ["subscribeBluetoothAdapterState", "unsubscribeBluetoothAdapterState"],
         "QXBasePlugin": [
@@ -521,6 +522,14 @@ public class QXBasePlugin: JDBridgeBasePlugin {
         }
 
         let finalUrl = Self.appendQueryParams(to: rawUrl, params: params["query"] as? [String: Any])
+        var navigation: QXNavigationOptions?
+        if let raw = params["navigationBar"] {
+            guard let fields = raw as? [AnyHashable: Any], let parsed = QXNavigationOptions(fields) else {
+                callback.onFail(QXBridgeError.invalidParams("navigationBar 参数无效"))
+                return
+            }
+            navigation = parsed
+        }
         let navHidden = (params["navHidden"] as? Bool)
             ?? (params["navHidden"] as? NSNumber)?.boolValue
         let immersive = (params["immersive"] as? Bool)
@@ -538,6 +547,7 @@ public class QXBasePlugin: JDBridgeBasePlugin {
             let webVC = QXWebViewController(url: finalUrl)
             if let navHidden = navHidden { webVC.isNavigationBarHidden = navHidden }
             if let immersive = immersive { webVC.isImmersiveStatusBar = immersive }
+            if let navigation { webVC.configureNavigation(navigation) }
 
             if forResult {
                 let pageId = UUID().uuidString

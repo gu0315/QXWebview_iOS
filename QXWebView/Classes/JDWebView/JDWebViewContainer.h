@@ -215,6 +215,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)webView:(JDWebViewContainer *)webView didReceiveAuthenticationChallenge:(NSURLAuthenticationChallenge *)challenge completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition disposition, NSURLCredential * _Nullable credential))completionHandler;
 - (void)webViewWebContentProcessDidTerminate:(JDWebViewContainer *)webView;
 - (void)webViewDidClose:(JDWebViewContainer *)webView; //when js call window.close;
+- (void)webViewWillShowJavaScriptPanel:(JDWebViewContainer *)webView; //before alert, confirm or prompt is shown
 @end
 
 NS_ASSUME_NONNULL_END
