@@ -127,7 +127,8 @@ public class QXWebViewController: UIViewController {
     /// 由 openWebViewForResult 打开时分配的回传 id（用于 closeWithResult / 取消兜底）
     var hostPageId: String?
     var isRootPage = true
-    var showReloadButton = true
+    /// 是否显示加载失败、白屏和超时提示，默认显示。宿主直接打开页面时可在加载前关闭。
+    @objc public var showReloadButton = true
 
     func containerInfo() -> [String: Any] {
         let bar = navigationController?.navigationBar
@@ -145,6 +146,8 @@ public class QXWebViewController: UIViewController {
     private var loadNavigation: WKNavigation?
     private var documentURL: URL?
     private var loadNotice: UIView?
+    /// 提示期间仍在等内容，内容出现后自动收起。加载失败的提示不自动收起。
+    private var waitsForContent = false
     private var didCommitPage = false
     private var initialLoadingWorkItem: DispatchWorkItem?
     /// 离开页面时记下窗口根控制器,页面移出后用它恢复宿主方向。
@@ -519,7 +522,9 @@ public class QXWebViewController: UIViewController {
                 self.webViewTopConstraint = self.webView.topAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.topAnchor)
             }
             // 更新Bottom约束
-            if self.shouldHandleBottomSafeArea {
+            if let notice = self.loadNotice {
+                self.webViewBottomConstraint = self.webView.bottomAnchor.constraint(equalTo: notice.topAnchor)
+            } else if self.shouldHandleBottomSafeArea {
                 self.webViewBottomConstraint = self.webView.bottomAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.bottomAnchor)
             } else {
                 self.webViewBottomConstraint = self.webView.bottomAnchor.constraint(equalTo: self.view.bottomAnchor)
@@ -838,10 +843,10 @@ extension QXWebViewController: WebViewDelegate {
     @objc(webView:didCommitNavigation:)
     public func webView(_ webView: JDWebViewContainer, didCommit navigation: WKNavigation!) {
         resetPageCapabilities()
-        guard navigation === loadNavigation, loadNotice == nil else { return }
+        guard navigation === loadNavigation, loadNotice == nil || waitsForContent else { return }
         didCommitPage = true
         documentURL = webView.realWebView.url ?? documentURL
-        probeDocument(epoch: loadEpoch, remaining: 3)
+        if loadNotice == nil { probeDocument(epoch: loadEpoch, remaining: 3) } else { waitForContent(epoch: loadEpoch) }
     }
 
     // 网页开始加载时调用
@@ -858,7 +863,7 @@ extension QXWebViewController: WebViewDelegate {
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
             guard let self, self.loadEpoch == epoch else { return }
-            self.offerReopen("页面加载较慢")
+            self.offerReopen("页面加载较慢", untilContent: true)
         }
     }
 
@@ -896,8 +901,8 @@ extension QXWebViewController: WebViewDelegate {
 
     public func webViewWebContentProcessDidTerminate(_ webView: JDWebViewContainer) {
         resetPageCapabilities()
-        if retryURL != nil { offerReopen("页面已停止运行") }
-        else if webView.realWebView.url?.isFileURL == true { webView.realWebView.reload() }
+        // 系统可能在后台回收网页进程，自动刷新才能让用户回来时看到内容。
+        webView.realWebView.reload()
     }
 
     // 网页加载进度更新（现在用于优化加载体验）
@@ -1060,8 +1065,11 @@ extension QXWebViewController {
 
     private func clearLoadNotice() {
         loadEpoch += 1
-        loadNotice?.removeFromSuperview()
+        waitsForContent = false
+        guard let notice = loadNotice else { return }
         loadNotice = nil
+        updateWebViewFrame()
+        notice.removeFromSuperview()
     }
 
     func firstRendered() {
@@ -1069,11 +1077,14 @@ extension QXWebViewController {
         hideInitialLoading()
     }
 
-    // 探测仅返回布尔值，不收集页面内容。回调必须属于当前文档。
+    // 只返回是否有可见内容，不读取页面数据。
+    // 直接打开的 PDF 等文件没有网页结构，由系统展示，视为已有内容。
+    private static let contentCheck = "(function(){var t=document.contentType;if(t&&t.indexOf('html')<0)return true;var b=document.body;if(!b)return false;if(b.innerText.trim())return true;var a=b.querySelectorAll('img,svg,canvas,video,iframe,input,textarea,button,[role=img]');for(var i=0;i<Math.min(40,a.length);i++){if(a[i].getClientRects().length)return true}a=b.querySelectorAll('*');for(i=0;i<Math.min(200,a.length);i++){if(a[i].shadowRoot&&a[i].getClientRects().length)return true}return false})()"
+
+    // 回调必须属于当前文档。
     private func probeDocument(epoch: Int, remaining: Int, late: Bool = false) {
         guard epoch == loadEpoch, retryURL != nil else { return }
-        let check = "(function(){var b=document.body;if(!b)return false;if(b.innerText.trim())return true;var a=b.querySelectorAll('img,svg,canvas,video,iframe,input,textarea,button,[role=img]');for(var i=0;i<Math.min(40,a.length);i++){if(a[i].getClientRects().length)return true}return false})()"
-        webView.realWebView.evaluateJavaScript(check) { [weak self] value, _ in
+        webView.realWebView.evaluateJavaScript(Self.contentCheck) { [weak self] value, _ in
             guard let self, epoch == self.loadEpoch else { return }
             if (value as? Bool) == true {
                 self.firstRendered()
@@ -1082,12 +1093,25 @@ extension QXWebViewController {
                     self?.probeDocument(epoch: epoch, remaining: remaining - 1, late: late)
                 }
             } else if late {
-                self.offerReopen("页面暂无内容")
+                self.offerReopen("页面暂无内容", untilContent: true)
+            } else if self.showReloadButton {
+                // 响应慢的页面可能在固定检测点之后才有内容，持续检测以便取消超时提示。
+                self.waitForContent(epoch: epoch)
             }
         }
     }
 
-    private func offerReopen(_ message: String) {
+    private func waitForContent(epoch: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            guard let self, epoch == self.loadEpoch else { return }
+            self.webView.realWebView.evaluateJavaScript(Self.contentCheck) { [weak self] value, _ in
+                guard let self, epoch == self.loadEpoch else { return }
+                if (value as? Bool) == true { self.firstRendered() } else { self.waitForContent(epoch: epoch) }
+            }
+        }
+    }
+
+    private func offerReopen(_ message: String, untilContent: Bool = false) {
         guard retryURL != nil else { return }
         clearLoadNotice()
         hideInitialLoading()
@@ -1107,15 +1131,27 @@ extension QXWebViewController {
         row.alignment = .center
         row.translatesAutoresizingMaskIntoConstraints = false
         row.tintColor = UIColor(red: 0, green: 122.0 / 255, blue: 1, alpha: 1)
-        view.addSubview(row)
+        // 提示占用网页下方的独立区域，不遮挡页面底部的按钮。
+        let bar = UIView()
+        bar.backgroundColor = .white
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        bar.addSubview(row)
+        view.addSubview(bar)
         NSLayoutConstraint.activate([
+            bar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            bar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            bar.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            row.topAnchor.constraint(equalTo: bar.topAnchor),
             row.centerXAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerXAnchor),
             row.widthAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.widthAnchor, constant: -16),
-            row.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -32),
+            row.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
             row.heightAnchor.constraint(equalToConstant: 52),
             retry.heightAnchor.constraint(equalToConstant: 44), close.heightAnchor.constraint(equalToConstant: 44)
         ])
-        loadNotice = row
+        loadNotice = bar
+        updateWebViewFrame()
+        waitsForContent = untilContent
+        if untilContent && didCommitPage { waitForContent(epoch: loadEpoch) }
     }
 
     @objc private func dismissLoadNotice() { clearLoadNotice() }
